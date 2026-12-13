@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",
+    "@su-engineering/heic": "^0.1.0",
+    "libheif-js": "^1.23.7"
     "@supabase/supabase-js": "^2.57.4",
     "@types/heic-convert": "^2.1.1",
     "inngest": "^3.40.1",
