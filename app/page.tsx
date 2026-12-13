@@ -138,20 +138,16 @@ async function normalize(file: File): Promise<File> {
     return file;
   }
 
-  const { default: heic2any } = await import("heic2any");
+  const { heicTo } = await import("heic-to");
 
-  const converted = await heic2any({
+  const converted = await heicTo({
     blob: file,
-    toType: "image/jpeg",
+    type: "image/jpeg",
     quality: 0.92,
   });
 
-  const blob = Array.isArray(converted)
-    ? converted[0]
-    : converted;
-
   return new File(
-    [blob],
+    [converted],
     file.name.replace(/\.heic$|\.heif$/i, ".jpg"),
     { type: "image/jpeg" }
   );
