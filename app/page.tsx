@@ -3,7 +3,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/browser";
-import heic2any from "heic2any";
 
 type Job = {
   id: string;
@@ -131,30 +130,32 @@ export default function Home() {
     setJobs([]);
   }
 
-  async function normalize(file: File): Promise<File> {
-    if (
-      !/heic|heif/i.test(file.type) &&
-      !/\.heic$|\.heif$/i.test(file.name)
-    ) {
-      return file;
-    }
-
-    const converted = await heic2any({
-      blob: file,
-      toType: "image/jpeg",
-      quality: 0.92,
-    });
-
-    const blob = Array.isArray(converted)
-      ? converted[0]
-      : converted;
-
-    return new File(
-      [blob],
-      file.name.replace(/\.heic$|\.heif$/i, ".jpg"),
-      { type: "image/jpeg" }
-    );
+async function normalize(file: File): Promise<File> {
+  if (
+    !/heic|heif/i.test(file.type) &&
+    !/\.heic$|\.heif$/i.test(file.name)
+  ) {
+    return file;
   }
+
+  const { default: heic2any } = await import("heic2any");
+
+  const converted = await heic2any({
+    blob: file,
+    toType: "image/jpeg",
+    quality: 0.92,
+  });
+
+  const blob = Array.isArray(converted)
+    ? converted[0]
+    : converted;
+
+  return new File(
+    [blob],
+    file.name.replace(/\.heic$|\.heif$/i, ".jpg"),
+    { type: "image/jpeg" }
+  );
+}
 
   async function upload() {
     if (!files.length) return;
