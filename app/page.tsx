@@ -191,12 +191,19 @@ async function normalize(file: File): Promise<File> {
           `Uploaded ${success} of ${files.length} photos. Each photo has its own job.`
         );
       } catch (err) {
-        setMessage(
-          `Uploaded ${success} of ${files.length}. One photo failed: ${
-            err instanceof Error ? err.message : "Unknown error"
-          }`
-        );
-      }
+  console.error("Photo upload failed:", err);
+
+  const errorDetails =
+    err instanceof Error
+      ? `${err.name}: ${err.message}`
+      : typeof err === "string"
+        ? err
+        : JSON.stringify(err) || String(err);
+
+  setMessage(
+    `Uploaded ${success} of ${files.length}. One photo failed: ${errorDetails}`
+  );
+}
     }
 
     setFiles([]);
