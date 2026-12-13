@@ -131,7 +131,39 @@ export default function Home() {
   }
 
 async function normalize(file: File): Promise<File> {
-  return file;
+  const { isHeic, convertHeic } = await import("@su-engineering/heic");
+
+  // Inspect the actual file contents rather than relying only on its name.
+  const detected = await isHeic(file);
+
+  if (!detected.isHeic) {
+    return file;
+  }
+
+  try {
+    const converted = await convertHeic(file, {
+      type: "image/jpeg",
+      quality: 0.92,
+      maxDimension: 4096,
+      wasmLoader: async () => {
+        const { wasmDecoder } = await import("@su-engineering/heic/wasm");
+        return wasmDecoder;
+      },
+    });
+
+    const jpegName = file.name.replace(/\.(heic|heif)$/i, ".jpg");
+
+    return new File([converted.blob], jpegName, {
+      type: "image/jpeg",
+      lastModified: file.lastModified,
+    });
+  } catch (error) {
+    console.error("HEIC conversion failed:", error);
+
+    throw new Error(
+      `Could not convert ${file.name}. Please try another photo.`
+    );
+  }
 }
 
   async function upload() {
