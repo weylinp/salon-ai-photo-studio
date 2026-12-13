@@ -99,3 +99,4 @@ Start with one clear JPEG photo of one dog. Confirm:
 - The job status updates in the website.
 
 Do not upload a large batch until this test works end-to-end.
+
