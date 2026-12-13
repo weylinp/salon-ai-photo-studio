@@ -12,7 +12,8 @@
   "dependencies": {
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.57.4",
-    "heic-to": "^1.6.7",
+    "heic-convert": "^2.1.0",
+    "@types/heic-convert": "^2.1.1",
     "inngest": "^3.40.1",
     "next": "^15.5.9",
     "openai": "^6.15.0",
