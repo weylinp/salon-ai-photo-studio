@@ -12,7 +12,6 @@
   "dependencies": {
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.57.4",
-    "heic-convert": "^2.1.0",
     "@types/heic-convert": "^2.1.1",
     "inngest": "^3.40.1",
     "next": "^15.5.9",
