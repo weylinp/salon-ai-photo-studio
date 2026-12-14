@@ -85,22 +85,25 @@ export const processPhoto = inngest.createFunction(
       if (error) throw error;
     });
 
-    const original = await step.run("download-original", async () => {
-      const { data, error } = await admin.storage
-        .from("salon-photos")
-        .download(job.original_path);
+    // Keep binary image data out of Inngest step results. Step results have a 4 MiB limit.
+    const originalReference = await step.run("get-original-photo-reference", async () => ({
+      path: job.original_path,
+      mime: job.mime_type || "image/jpeg",
+    }));
 
-      if (error || !data) {
-        throw new Error("Could not download original photo.");
-      }
+    const { data: originalData, error: originalDownloadError } = await admin.storage
+      .from("salon-photos")
+      .download(originalReference.path);
 
-      return {
-        base64: Buffer.from(await data.arrayBuffer()).toString("base64"),
-        mime: job.mime_type || "image/jpeg",
-      };
-    });
+    if (originalDownloadError || !originalData) {
+      throw new Error(`Could not download original photo: ${originalDownloadError?.message || "No file returned"}`);
+    }
 
-    const originalBuffer = Buffer.from(original.base64, "base64");
+    const originalBuffer = Buffer.from(await originalData.arrayBuffer());
+    const original = {
+      base64: originalBuffer.toString("base64"),
+      mime: originalReference.mime,
+    };
 
     const precheck = forceEdit
       ? {
@@ -153,46 +156,66 @@ export const processPhoto = inngest.createFunction(
       if (error) throw error;
     });
 
-    const editedBase64 = await step.run(
-      "edit-single-photo",
-      async () => {
-        const openai = createOpenAIClient();
+    // The generated PNG is saved to Supabase Storage inside the step.
+    // Only its short storage path is returned to Inngest, never the image bytes.
+    const editedPath = await step.run("edit-single-photo-save-output", async () => {
+      const openai = createOpenAIClient();
 
-        const ext =
-          original.mime === "image/png"
-            ? "png"
-            : original.mime === "image/webp"
-              ? "webp"
-              : "jpg";
+      const ext =
+        original.mime === "image/png"
+          ? "png"
+          : original.mime === "image/webp"
+            ? "webp"
+            : "jpg";
 
-        const imageFile = await toFile(
-          originalBuffer,
-          `dog-original.${ext}`,
-          { type: original.mime }
-        );
+      const imageFile = await toFile(
+        originalBuffer,
+        `dog-original.${ext}`,
+        { type: original.mime }
+      );
 
-        const result = await openai.images.edit({
-          model:
-            process.env.OPENAI_IMAGE_MODEL ||
-            "gpt-image-2.5-sunburst",
-          image: imageFile,
-          prompt: editPrompt(job.season, job.style, forceEdit),
-          size: "1024x1536",
-          quality: "high",
-          output_format: "png",
+      const result = await openai.images.edit({
+        model:
+          process.env.OPENAI_IMAGE_MODEL ||
+          "gpt-image-2.5-sunburst",
+        image: imageFile,
+        prompt: editPrompt(job.season, job.style, forceEdit),
+        size: "1024x1536",
+        quality: "high",
+        output_format: "png",
+      });
+
+      const b64 = result.data?.[0]?.b64_json;
+      if (!b64) {
+        throw new Error("Image API returned no image.");
+      }
+
+      const generatedBuffer = Buffer.from(b64, "base64");
+      const path = `processing/${job.created_by}/${jobId}/edited.png`;
+      const { error: uploadError } = await admin.storage
+        .from("salon-photos")
+        .upload(path, generatedBuffer, {
+          contentType: "image/png",
+          upsert: true,
         });
 
-        const b64 = result.data?.[0]?.b64_json;
-
-        if (!b64) {
-          throw new Error("Image API returned no image.");
-        }
-
-        return b64;
+      if (uploadError) {
+        throw new Error(`Could not temporarily save the edited image: ${uploadError.message}`);
       }
-    );
 
-    const editedBuffer = Buffer.from(editedBase64, "base64");
+      return path;
+    });
+
+    const { data: editedData, error: editedDownloadError } = await admin.storage
+      .from("salon-photos")
+      .download(editedPath);
+
+    if (editedDownloadError || !editedData) {
+      throw new Error(`Could not reload the edited image: ${editedDownloadError?.message || "No file returned"}`);
+    }
+
+    const editedBuffer = Buffer.from(await editedData.arrayBuffer());
+    const editedBase64 = editedBuffer.toString("base64");
 
     await step.run("mark-quality-check", async () => {
       const { error } = await admin
@@ -250,7 +273,7 @@ export const processPhoto = inngest.createFunction(
           .from("salon-photos")
           .upload(reviewPath, editedBuffer, {
             contentType: "image/png",
-            upsert: false,
+            upsert: true,
           });
 
         if (uploadError) throw uploadError;
@@ -284,7 +307,7 @@ export const processPhoto = inngest.createFunction(
         .from("salon-photos")
         .upload(finishedPath, editedBuffer, {
           contentType: "image/png",
-          upsert: false,
+          upsert: true,
         });
 
       if (error) throw error;
