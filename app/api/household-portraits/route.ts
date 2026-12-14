@@ -27,12 +27,11 @@ async function getOwnerContext() {
 export async function GET() {
   const context = await getOwnerContext();
   if ("error" in context) return context.error;
-  const { user, admin } = context;
+  const { admin } = context;
 
   const { data: portraits, error } = await admin
     .from("household_portraits")
     .select("id,household_label,source_job_ids,season,style,status,finished_path,review_reason,created_at,processed_at")
-    .eq("created_by", user.id)
     .order("created_at", { ascending: false })
     .limit(30);
 
