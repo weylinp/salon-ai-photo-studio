@@ -61,6 +61,7 @@ export const processPhoto = inngest.createFunction(
     const forceEdit = event.data.forceEdit === true;
     const admin = createAdminClient();
 
+    try {
     const job = await step.run("load-job", async () => {
       const { data, error } = await admin
         .from("photo_jobs")
@@ -304,5 +305,22 @@ export const processPhoto = inngest.createFunction(
       status: "finished",
       jobId,
     };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const { error: statusError } = await admin
+        .from("photo_jobs")
+        .update({
+          status: "failed",
+          error_message: message.slice(0, 1000),
+          review_reason: message.slice(0, 1000),
+        })
+        .eq("id", jobId);
+
+      if (statusError) {
+        console.error("Could not record photo processing failure:", statusError);
+      }
+
+      throw error;
+    }
   }
 );
