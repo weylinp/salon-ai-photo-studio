@@ -2,16 +2,122 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function GET() {
+async function getContext() {
   const auth = await createClient();
   const { data: { user } } = await auth.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  if (!user) return { error: NextResponse.json({ error: "Not signed in" }, { status: 401 }) };
+
   const admin = createAdminClient();
-  const { data: profile } = await admin.from("employee_profiles").select("role,active").eq("user_id", user.id).single();
-  if (!profile?.active) return NextResponse.json({ error: "Not authorized" }, { status: 403 });
-  let query = admin.from("photo_jobs").select("id,original_filename,status,season,style,review_reason,created_at").order("created_at", { ascending: false }).limit(50);
+  const { data: profile, error } = await admin
+    .from("employee_profiles")
+    .select("display_name,role,active")
+    .eq("user_id", user.id)
+    .single();
+
+  if (error || !profile?.active) {
+    return { error: NextResponse.json({ error: "Not authorized" }, { status: 403 }) };
+  }
+
+  return { user, profile, admin };
+}
+
+export async function GET() {
+  const context = await getContext();
+  if ("error" in context) return context.error;
+
+  const { user, profile, admin } = context;
+  let query = admin
+    .from("photo_jobs")
+    .select("id,created_by,original_filename,original_path,finished_path,status,season,style,review_reason,created_at,processed_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+
   if (profile.role !== "owner") query = query.eq("created_by", user.id);
-  const { data, error } = await query;
+
+  const { data: jobs, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data ?? []);
+
+  const ids = [...new Set((jobs ?? []).map((job) => job.created_by))];
+  const { data: employees } = ids.length
+    ? await admin.from("employee_profiles").select("user_id,display_name").in("user_id", ids)
+    : { data: [] as { user_id: string; display_name: string }[] };
+
+  const employeeNames = new Map((employees ?? []).map((employee) => [employee.user_id, employee.display_name]));
+
+  const enriched = await Promise.all((jobs ?? []).map(async (job) => {
+    const [originalResult, finishedResult] = await Promise.all([
+      admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 10),
+      job.finished_path
+        ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 10)
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    return {
+      id: job.id,
+      original_filename: job.original_filename,
+      status: job.status,
+      season: job.season,
+      style: job.style,
+      review_reason: job.review_reason,
+      created_at: job.created_at,
+      processed_at: job.processed_at,
+      employee_name: employeeNames.get(job.created_by) ?? "Unknown employee",
+      original_url: originalResult.data?.signedUrl ?? null,
+      finished_url: finishedResult.data?.signedUrl ?? null,
+    };
+  }));
+
+  return NextResponse.json(enriched);
+}
+
+export async function PATCH(request: Request) {
+  const context = await getContext();
+  if ("error" in context) return context.error;
+
+  const { profile, admin } = context;
+  if (profile.role !== "owner") {
+    return NextResponse.json({ error: "Owner access required" }, { status: 403 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const payload = body as { id?: unknown; action?: unknown };
+  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject"].includes(String(payload.action))) {
+    return NextResponse.json({ error: "A job ID and approve/reject action are required." }, { status: 400 });
+  }
+
+  const { data: job, error: lookupError } = await admin
+    .from("photo_jobs")
+    .select("id,status,finished_path,created_by")
+    .eq("id", payload.id)
+    .single();
+
+  if (lookupError || !job) {
+    return NextResponse.json({ error: "Photo job not found." }, { status: 404 });
+  }
+
+  if (job.status !== "needs_review" || !job.finished_path) {
+    return NextResponse.json({ error: "Only photos with an edited image awaiting review can be approved or rejected." }, { status: 409 });
+  }
+
+  const action = payload.action as "approve" | "reject";
+  const update = action === "approve"
+    ? { status: "finished", review_reason: null, processed_at: new Date().toISOString() }
+    : { status: "rejected" };
+
+  const { error: updateError } = await admin
+    .from("photo_jobs")
+    .update(update)
+    .eq("id", job.id);
+
+  if (updateError) {
+    return NextResponse.json({ error: updateError.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ id: job.id, status: update.status });
 }
