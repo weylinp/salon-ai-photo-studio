@@ -17,6 +17,19 @@ type Job = {
   finished_download_url: string | null;
 };
 
+type HouseholdPortrait = {
+  id: string;
+  household_label: string;
+  source_count: number;
+  season: string;
+  style: string;
+  status: string;
+  review_reason: string | null;
+  created_at: string;
+  finished_url: string | null;
+  finished_download_url: string | null;
+};
+
 const STATUS_OPTIONS = [
   "uploaded",
   "prechecking",
@@ -30,6 +43,13 @@ const STATUS_OPTIONS = [
 
 export default function OwnerDashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [householdPortraits, setHouseholdPortraits] = useState<HouseholdPortrait[]>([]);
+  const [householdSetupError, setHouseholdSetupError] = useState("");
+  const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
+  const [householdLabel, setHouseholdLabel] = useState("");
+  const [portraitSeason, setPortraitSeason] = useState("winter");
+  const [portraitStyle, setPortraitStyle] = useState("realistic");
+  const [portraitBusy, setPortraitBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
   const [error, setError] = useState("");
@@ -66,6 +86,15 @@ export default function OwnerDashboard() {
 
       setAccessDenied(false);
       setJobs(body as Job[]);
+
+      const householdResponse = await fetch("/api/household-portraits", { cache: "no-store" });
+      const householdBody = await householdResponse.json();
+      if (householdResponse.ok) {
+        setHouseholdPortraits(householdBody as HouseholdPortrait[]);
+        setHouseholdSetupError("");
+      } else {
+        setHouseholdSetupError(householdBody.error || "Could not load household portraits.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load photos.");
     } finally {
@@ -95,6 +124,47 @@ export default function OwnerDashboard() {
       return true;
     });
   }, [jobs, statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
+
+  function toggleSelectedJob(jobId: string) {
+    setSelectedJobIds((current) => {
+      if (current.includes(jobId)) return current.filter((id) => id !== jobId);
+      if (current.length >= 6) {
+        setError("A household portrait can include up to 6 dogs. Remove one selection to add another.");
+        return current;
+      }
+      setError("");
+      return [...current, jobId];
+    });
+  }
+
+  async function createHouseholdPortrait() {
+    if (selectedJobIds.length < 2 || selectedJobIds.length > 6) return;
+    setPortraitBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/household-portraits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_job_ids: selectedJobIds,
+          household_label: householdLabel.trim() || "Household",
+          season: portraitSeason,
+          style: portraitStyle,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not start household portrait.");
+
+      setNotice("Household portrait queued. The separate dog photos are unchanged; the new group image will appear below when processing finishes.");
+      setSelectedJobIds([]);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create household portrait.");
+    } finally {
+      setPortraitBusy(false);
+    }
+  }
 
   async function review(job: Job, action: "approve" | "reject" | "retry" | "force_edit") {
     const label =
@@ -193,6 +263,95 @@ export default function OwnerDashboard() {
       <section className="owner-panel">
         <div className="owner-section-heading">
           <div>
+            <h2>Create a household portrait</h2>
+            <p>Choose 2–6 finished dog photos from the same household. Their individual photos remain unchanged.</p>
+          </div>
+        </div>
+
+        {householdSetupError && <p className="owner-error">{householdSetupError}</p>}
+
+        <div className="owner-household-form">
+          <label>
+            Household / customer name
+            <input
+              type="text"
+              value={householdLabel}
+              onChange={(e) => setHouseholdLabel(e.target.value)}
+              placeholder="For example, The Smith Family"
+              maxLength={80}
+            />
+          </label>
+          <label>
+            Season
+            <select value={portraitSeason} onChange={(e) => setPortraitSeason(e.target.value)}>
+              <option value="winter">Winter / Christmas</option>
+              <option value="spring">Spring</option>
+              <option value="summer">Summer</option>
+              <option value="fall">Fall</option>
+            </select>
+          </label>
+          <label>
+            Photography style
+            <select value={portraitStyle} onChange={(e) => setPortraitStyle(e.target.value)}>
+              <option value="realistic">Professional / realistic</option>
+              <option value="playful">Fun / playful</option>
+            </select>
+          </label>
+          <div className="owner-household-submit">
+            <span>{selectedJobIds.length} of 2–6 dogs selected</span>
+            <button
+              className="owner-button"
+              onClick={() => void createHouseholdPortrait()}
+              disabled={portraitBusy || selectedJobIds.length < 2 || selectedJobIds.length > 6 || Boolean(householdSetupError)}
+            >
+              {portraitBusy ? "Queuing…" : "Create household portrait"}
+            </button>
+          </div>
+        </div>
+        <p className="owner-footnote">To select dogs, change the gallery Status filter to “Finished” or “All statuses,” then check the photos you want together. Only finished individual portraits can be selected.</p>
+      </section>
+
+      <section className="owner-panel">
+        <div className="owner-section-heading">
+          <div>
+            <h2>Household portraits</h2>
+            <p>Combined portraits created from separate dog photos.</p>
+          </div>
+        </div>
+        {householdPortraits.length === 0 ? (
+          <p className="owner-empty">No household portraits created yet.</p>
+        ) : (
+          <div className="owner-household-gallery">
+            {householdPortraits.map((portrait) => (
+              <article className="owner-household-card" key={portrait.id}>
+                <div className="owner-card-heading">
+                  <div>
+                    <h3>{portrait.household_label}</h3>
+                    <p>{portrait.source_count} dogs · {portrait.season} · {portrait.style}</p>
+                    <p>{new Date(portrait.created_at).toLocaleString()}</p>
+                  </div>
+                  <span className={`owner-status owner-status-${portrait.status}`}>{portrait.status.replaceAll("_", " ")}</span>
+                </div>
+                {portrait.finished_url ? (
+                  <a href={portrait.finished_url} target="_blank" rel="noreferrer">
+                    <img className="owner-household-image" src={portrait.finished_url} alt={`Household portrait for ${portrait.household_label}`} />
+                  </a>
+                ) : (
+                  <div className="owner-image-missing">The combined portrait is {portrait.status.replaceAll("_", " ")}.</div>
+                )}
+                {portrait.review_reason && <p className="owner-review-reason">{portrait.review_reason}</p>}
+                {portrait.finished_download_url && (
+                  <a className="owner-text-link" href={portrait.finished_download_url}>Download household portrait</a>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="owner-panel">
+        <div className="owner-section-heading">
+          <div>
             <h2>Photo gallery</h2>
             <p>{filteredJobs.length} photo(s) match the selected filters.</p>
           </div>
@@ -247,6 +406,16 @@ export default function OwnerDashboard() {
               <article className="owner-photo-card" key={job.id}>
                 <div className="owner-card-heading">
                   <div>
+                    {job.status === "finished" && job.finished_url && (
+                      <label className="owner-select-source">
+                        <input
+                          type="checkbox"
+                          checked={selectedJobIds.includes(job.id)}
+                          onChange={() => toggleSelectedJob(job.id)}
+                        />
+                        Include in household portrait
+                      </label>
+                    )}
                     <h3>{job.original_filename}</h3>
                     <p>{job.season} · {job.style} · {job.employee_name}</p>
                     <p>{new Date(job.created_at).toLocaleString()}</p>
