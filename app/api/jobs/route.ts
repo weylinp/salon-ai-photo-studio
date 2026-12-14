@@ -112,20 +112,21 @@ export async function PATCH(request: Request) {
   // Move the row to prechecking first so a second click cannot enqueue it again.
   if (action === "retry") {
     const retryable =
-      (job.status === "uploaded" || job.status === "failed") && !job.finished_path;
+      (job.status === "uploaded" || job.status === "failed" || job.status === "prechecking") && !job.finished_path;
     const precheckReview =
       job.status === "needs_review" && !job.finished_path;
 
     if (!retryable && !precheckReview) {
       return NextResponse.json({
-        error: "Only stuck uploads, failed jobs, or photos flagged before editing can be retried.",
+        error: "Only stuck uploads, failed jobs, failed prechecking runs, or photos flagged before editing can be retried.",
       }, { status: 409 });
     }
 
     const previousStatus = job.status;
+    // Use a different status as an atomic claim so a second click cannot enqueue a duplicate run.
     const { data: claimed, error: claimError } = await admin
       .from("photo_jobs")
-      .update({ status: "prechecking", review_reason: null, dog_count: null })
+      .update({ status: "processing", review_reason: null, dog_count: null })
       .eq("id", job.id)
       .eq("status", previousStatus)
       .select("id")
@@ -150,12 +151,12 @@ export async function PATCH(request: Request) {
           review_reason: job.review_reason,
         })
         .eq("id", job.id)
-        .eq("status", "prechecking");
+        .eq("status", "processing");
 
       return NextResponse.json({ error: "Could not restart AI processing. Please try again." }, { status: 503 });
     }
 
-    return NextResponse.json({ id: job.id, status: "prechecking" });
+    return NextResponse.json({ id: job.id, status: "processing" });
   }
 
   if (action === "force_edit") {
