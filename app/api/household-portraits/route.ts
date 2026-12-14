@@ -1,0 +1,147 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { inngest } from "@/lib/inngest";
+
+async function getOwnerContext() {
+  const auth = await createClient();
+  const { data: { user } } = await auth.auth.getUser();
+  if (!user) return { error: NextResponse.json({ error: "Sign in required" }, { status: 401 }) };
+
+  const admin = createAdminClient();
+  const { data: profile, error } = await admin
+    .from("employee_profiles")
+    .select("role,active")
+    .eq("user_id", user.id)
+    .single();
+
+  if (error || !profile?.active) {
+    return { error: NextResponse.json({ error: "Active employee account required" }, { status: 403 }) };
+  }
+  if (profile.role !== "owner") {
+    return { error: NextResponse.json({ error: "Owner access required" }, { status: 403 }) };
+  }
+  return { user, admin };
+}
+
+export async function GET() {
+  const context = await getOwnerContext();
+  if ("error" in context) return context.error;
+  const { user, admin } = context;
+
+  const { data: portraits, error } = await admin
+    .from("household_portraits")
+    .select("id,household_label,source_job_ids,season,style,status,finished_path,review_reason,created_at,processed_at")
+    .eq("created_by", user.id)
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  if (error) {
+    return NextResponse.json({
+      error: error.message.includes("household_portraits")
+        ? "Household portrait database setup is not complete. Run the supplied Supabase SQL migration first."
+        : error.message,
+    }, { status: 500 });
+  }
+
+  const enriched = await Promise.all((portraits ?? []).map(async (portrait) => {
+    const image = portrait.finished_path
+      ? await admin.storage.from("salon-photos").createSignedUrl(portrait.finished_path, 60 * 10)
+      : { data: null };
+    const download = portrait.finished_path
+      ? await admin.storage.from("salon-photos").createSignedUrl(
+          portrait.finished_path, 60 * 10,
+          { download: `${portrait.household_label || "household"}-portrait.png` }
+        )
+      : { data: null };
+
+    return {
+      id: portrait.id,
+      household_label: portrait.household_label,
+      source_count: portrait.source_job_ids?.length ?? 0,
+      season: portrait.season,
+      style: portrait.style,
+      status: portrait.status,
+      review_reason: portrait.review_reason,
+      created_at: portrait.created_at,
+      processed_at: portrait.processed_at,
+      finished_url: image.data?.signedUrl ?? null,
+      finished_download_url: download.data?.signedUrl ?? null,
+    };
+  }));
+
+  return NextResponse.json(enriched);
+}
+
+export async function POST(request: Request) {
+  const context = await getOwnerContext();
+  if ("error" in context) return context.error;
+  const { user, admin } = context;
+
+  let body: any;
+  try { body = await request.json(); }
+  catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
+
+  const ids = body?.source_job_ids;
+  const season = String(body?.season || "winter");
+  const style = String(body?.style || "realistic");
+  const householdLabel = String(body?.household_label || "Household").trim().slice(0, 80);
+
+  if (!Array.isArray(ids) || ids.length < 2 || ids.length > 6 ||
+      ids.some((id: unknown) => typeof id !== "string") ||
+      new Set(ids).size !== ids.length) {
+    return NextResponse.json({ error: "Select between 2 and 6 different finished dog photos." }, { status: 400 });
+  }
+  if (!["winter", "spring", "summer", "fall"].includes(season) ||
+      !["realistic", "playful"].includes(style)) {
+    return NextResponse.json({ error: "Invalid seasonal style selection." }, { status: 400 });
+  }
+
+  const { data: jobs, error: jobsError } = await admin
+    .from("photo_jobs")
+    .select("id,status,finished_path")
+    .in("id", ids);
+
+  if (jobsError) return NextResponse.json({ error: jobsError.message }, { status: 500 });
+  if (!jobs || jobs.length !== ids.length ||
+      jobs.some((job) => job.status !== "finished" || !job.finished_path)) {
+    return NextResponse.json({
+      error: "Every selected dog must have a finished individual portrait first. Refresh and try again.",
+    }, { status: 409 });
+  }
+
+  const { data: portrait, error: insertError } = await admin
+    .from("household_portraits")
+    .insert({
+      created_by: user.id,
+      household_label: householdLabel || "Household",
+      source_job_ids: ids,
+      season,
+      style,
+      status: "queued",
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !portrait) {
+    return NextResponse.json({
+      error: insertError?.message?.includes("household_portraits")
+        ? "Household portrait database setup is not complete. Run the supplied Supabase SQL migration first."
+        : insertError?.message || "Could not create household portrait request.",
+    }, { status: 500 });
+  }
+
+  try {
+    await inngest.send({
+      name: "salon/household-portrait.requested",
+      data: { portraitId: portrait.id },
+    });
+  } catch {
+    await admin.from("household_portraits")
+      .update({ status: "failed", review_reason: "Could not start the background processing queue." })
+      .eq("id", portrait.id);
+    return NextResponse.json({ error: "The portrait was saved, but the processing queue could not be reached." }, { status: 503 });
+  }
+
+  return NextResponse.json({ id: portrait.id, status: "queued" }, { status: 202 });
+}
