@@ -1,4 +1,4 @@
-export function editPrompt(season: string, style: string) {
+export function editPrompt(season: string, style: string, focusOnForegroundDog = false) {
   const backgrounds: Record<string, Record<string, string>> = {
     winter: {
       realistic: "an elegant winter pet portrait studio, subtle snow accents, soft warm studio lighting, tasteful evergreen details",
@@ -18,8 +18,19 @@ export function editPrompt(season: string, style: string) {
     }
   };
   const scene = backgrounds[season]?.[style] ?? backgrounds.winter.realistic;
+  const foregroundDogInstruction = focusOnForegroundDog
+    ? `
+OWNER OVERRIDE — FOREGROUND SUBJECT:
+- The intended subject is the single prominent dog in the foreground.
+- Preserve that foreground dog exactly, including identity, face, coat, markings, proportions, and pose.
+- Remove any other partially visible dog or animal in the background, and replace that area with the selected seasonal scene.
+- Do not include, duplicate, blend, or reconstruct the background animal in the final portrait.
+- Do not change or replace the main foreground dog.
+`
+    : "";
   return `Edit this ONE original dog photograph. Replace only the background with ${scene}.
 
+${foregroundDogInstruction}
 SUBJECT PRESERVATION IS THE HIGHEST PRIORITY:
 - Keep the exact same dog and preserve its recognizable identity.
 - Preserve coat color, texture, markings, face, eyes, nose, ears, body shape, proportions, and expression.
