@@ -295,8 +295,9 @@ async function normalize(file: File): Promise<File> {
       <h1>Upload dog photos</h1>
 
       <p>
-        Signed in as {profile.display_name}. Every photo is
-        processed separately—photos are never combined.
+        Signed in as {profile.display_name}. Each photo is uploaded and
+        processed independently. Owners can optionally combine selected
+        finished photos into a household portrait.
       </p>
 
       <section className="card">
