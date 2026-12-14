@@ -96,9 +96,10 @@ export default function OwnerDashboard() {
     });
   }, [jobs, statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
 
-  async function review(job: Job, action: "approve" | "reject") {
-    const label = action === "approve" ? "approve" : "reject";
-    if (!window.confirm(`Are you sure you want to ${label} this photo?`)) return;
+  async function review(job: Job, action: "approve" | "reject" | "retry") {
+    const label =
+      action === "approve" ? "approve" : action === "reject" ? "reject" : "send this photo through AI editing again";
+    if (!window.confirm(`Are you sure you want to ${label}?`)) return;
 
     setActingId(job.id);
     setError("");
@@ -116,7 +117,9 @@ export default function OwnerDashboard() {
       setNotice(
         action === "approve"
           ? "Photo approved and moved into Facebook-ready storage. Nothing was published."
-          : "Photo rejected. The review image remains stored."
+          : action === "reject"
+            ? "Photo rejected. The review image remains stored."
+            : "Photo sent back through AI editing. Its status will update as processing runs."
       );
       await refresh();
     } catch (err) {
@@ -276,6 +279,16 @@ export default function OwnerDashboard() {
                   </div>
                   {job.status === "needs_review" && (
                     <div className="owner-actions">
+                      {!job.finished_url && (
+                        <button
+                          className="owner-button"
+                          onClick={() => void review(job, "retry")}
+                          disabled={actingId === job.id}
+                          title="Send this original photo through the AI editing pipeline."
+                        >
+                          {actingId === job.id ? "Sending…" : "Send to AI edit"}
+                        </button>
+                      )}
                       <button
                         className="owner-button owner-button-secondary"
                         onClick={() => void review(job, "reject")}
