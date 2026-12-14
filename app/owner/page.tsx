@@ -104,6 +104,7 @@ export default function OwnerDashboard() {
     setActingId(job.id);
     setError("");
     setNotice("");
+    if (action === "retry") setStatusFilter("all");
 
     try {
       const response = await fetch("/api/jobs", {
@@ -265,6 +266,11 @@ export default function OwnerDashboard() {
                   <div className="owner-review-reason">
                     <strong>Why it was flagged</strong>
                     <p>{job.review_reason}</p>
+                    {!job.finished_url && (
+                      <p className="owner-review-hint">
+                        This photo was stopped before AI editing. Background clutter and composition can often be improved, so you can send the original through editing again.
+                      </p>
+                    )}
                   </div>
                 )}
 
