@@ -1,22 +1,28 @@
+const backgrounds: Record<string, Record<string, string>> = {
+  winter: {
+    realistic: "an elegant winter pet portrait studio, subtle snow accents, soft warm studio lighting, tasteful evergreen details",
+    playful: "a cheerful Christmas-inspired portrait set with tasteful festive decorations, warm lights, and a playful seasonal atmosphere"
+  },
+  spring: {
+    realistic: "a natural spring garden portrait setting with delicate flowers, fresh greenery, soft daylight, and professional depth of field",
+    playful: "a bright cheerful spring set with colorful flowers, gentle pastel accents, and playful seasonal details"
+  },
+  summer: {
+    realistic: "a refined summer outdoor portrait setting with warm sunshine, soft greenery, and natural professional lighting",
+    playful: "a fun tasteful tropical summer portrait set with bright seasonal colors, subtle palm and sunshine details"
+  },
+  fall: {
+    realistic: "a professional autumn portrait setting with warm foliage, a few tasteful pumpkins, and soft golden light",
+    playful: "a playful fall portrait set with pumpkins, colorful autumn leaves, and warm seasonal colors"
+  }
+};
+
+export function householdPortraitPrompt(season: string, style: string, dogCount: number) {
+  const scene = backgrounds[season]?.[style] ?? backgrounds.winter.realistic;
+  return `Create ONE cohesive, photorealistic group portrait using the dogs in the reference images. The reference images are separate individual portraits, and each contains one specific dog. Include exactly ${dogCount} dogs in the final image, one for each reference image. Preserve each dog as the same individual shown in its own reference: match its coat colors, markings, face, eyes, nose, ears, size, body proportions, and distinctive features. Keep the dogs visually separate and recognizable; do not blend their features, omit a dog, duplicate a dog, or add another animal. Arrange them naturally together in one group pose with realistic relative sizes, all dogs fully visible, with no ears, paws, or tails cut off. Use a single consistent scene: ${scene}. Give the group a balanced professional pet-photography composition, natural contact shadows, realistic fur, and consistent lighting. Do not reuse the separate backgrounds from the reference portraits. No text, logo, watermark, people, props covering the dogs, or collage/panel layout.`;
+}
+
 export function editPrompt(season: string, style: string, focusOnForegroundDog = false) {
-  const backgrounds: Record<string, Record<string, string>> = {
-    winter: {
-      realistic: "an elegant winter pet portrait studio, subtle snow accents, soft warm studio lighting, tasteful evergreen details",
-      playful: "a cheerful Christmas-inspired portrait set with tasteful festive decorations, warm lights, and a playful seasonal atmosphere"
-    },
-    spring: {
-      realistic: "a natural spring garden portrait setting with delicate flowers, fresh greenery, soft daylight, and professional depth of field",
-      playful: "a bright cheerful spring set with colorful flowers, gentle pastel accents, and playful seasonal details"
-    },
-    summer: {
-      realistic: "a refined summer outdoor portrait setting with warm sunshine, soft greenery, and natural professional lighting",
-      playful: "a fun tasteful tropical summer portrait set with bright seasonal colors, subtle palm and sunshine details"
-    },
-    fall: {
-      realistic: "a professional autumn portrait setting with warm foliage, a few tasteful pumpkins, and soft golden light",
-      playful: "a playful fall portrait set with pumpkins, colorful autumn leaves, and warm seasonal colors"
-    }
-  };
   const scene = backgrounds[season]?.[style] ?? backgrounds.winter.realistic;
   const foregroundDogInstruction = focusOnForegroundDog
     ? `
