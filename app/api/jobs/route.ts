@@ -106,25 +106,38 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Photo job not found." }, { status: 404 });
   }
 
-  if (job.status !== "needs_review") {
-    return NextResponse.json({ error: "Only photos awaiting review can be approved, rejected, or retried." }, { status: 409 });
-  }
-
   const action = payload.action as "approve" | "reject" | "retry";
 
-  // Re-run the AI edit only when the pre-check stopped before creating an edited image.
+  // Retry stuck uploads and photos stopped by the pre-edit check.
+  // Move the row to prechecking first so a second click cannot enqueue it again.
   if (action === "retry") {
-    if (job.finished_path) {
-      return NextResponse.json({ error: "This photo already has an edited image. Approve or reject that edit instead." }, { status: 409 });
+    const retryable =
+      (job.status === "uploaded" || job.status === "failed") && !job.finished_path;
+    const precheckReview =
+      job.status === "needs_review" && !job.finished_path;
+
+    if (!retryable && !precheckReview) {
+      return NextResponse.json({
+        error: "Only stuck uploads, failed jobs, or photos flagged before editing can be retried.",
+      }, { status: 409 });
     }
 
-    const { error: resetError } = await admin
+    const previousStatus = job.status;
+    const { data: claimed, error: claimError } = await admin
       .from("photo_jobs")
-      .update({ status: "uploaded", review_reason: null, dog_count: null })
-      .eq("id", job.id);
+      .update({ status: "prechecking", review_reason: null, dog_count: null })
+      .eq("id", job.id)
+      .eq("status", previousStatus)
+      .select("id")
+      .maybeSingle();
 
-    if (resetError) {
-      return NextResponse.json({ error: resetError.message }, { status: 500 });
+    if (claimError) {
+      return NextResponse.json({ error: claimError.message }, { status: 500 });
+    }
+    if (!claimed) {
+      return NextResponse.json({
+        error: "This photo has already been picked up or changed. Refresh the dashboard.",
+      }, { status: 409 });
     }
 
     try {
@@ -133,15 +146,20 @@ export async function PATCH(request: Request) {
       await admin
         .from("photo_jobs")
         .update({
-          status: "needs_review",
-          review_reason: job.review_reason || "Could not restart photo processing.",
+          status: previousStatus,
+          review_reason: job.review_reason,
         })
-        .eq("id", job.id);
+        .eq("id", job.id)
+        .eq("status", "prechecking");
 
       return NextResponse.json({ error: "Could not restart AI processing. Please try again." }, { status: 503 });
     }
 
-    return NextResponse.json({ id: job.id, status: "uploaded" });
+    return NextResponse.json({ id: job.id, status: "prechecking" });
+  }
+
+  if (job.status !== "needs_review") {
+    return NextResponse.json({ error: "Only photos awaiting review can be approved or rejected." }, { status: 409 });
   }
 
   if (action === "reject") {
