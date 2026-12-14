@@ -284,13 +284,11 @@ async function normalize(file: File): Promise<File> {
         </button>
       </header>
 
-      {profile.role === "owner" && (
-        <p>
-          <a className="owner-dashboard-link" href="/owner">
-            Open owner review dashboard →
-          </a>
-        </p>
-      )}
+      <p>
+        <a className="owner-dashboard-link" href="/owner">
+          {profile.role === "owner" ? "Open owner review dashboard →" : "Open my photo workspace →"}
+        </a>
+      </p>
 
       <h1>Upload dog photos</h1>
 
