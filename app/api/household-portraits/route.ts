@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest";
 
-async function getOwnerContext() {
+async function getWorkspaceContext() {
   const auth = await createClient();
   const { data: { user } } = await auth.auth.getUser();
   if (!user) return { error: NextResponse.json({ error: "Sign in required" }, { status: 401 }) };
@@ -18,22 +18,24 @@ async function getOwnerContext() {
   if (error || !profile?.active) {
     return { error: NextResponse.json({ error: "Active employee account required" }, { status: 403 }) };
   }
-  if (profile.role !== "owner") {
-    return { error: NextResponse.json({ error: "Owner access required" }, { status: 403 }) };
+  if (!["owner", "employee"].includes(profile.role)) {
+    return { error: NextResponse.json({ error: "Salon workspace access required" }, { status: 403 }) };
   }
-  return { user, admin };
+  return { user, profile, admin };
 }
 
 export async function GET() {
-  const context = await getOwnerContext();
+  const context = await getWorkspaceContext();
   if ("error" in context) return context.error;
-  const { admin } = context;
+  const { user, profile, admin } = context;
 
-  const { data: portraits, error } = await admin
+  let portraitQuery = admin
     .from("household_portraits")
     .select("id,household_label,source_job_ids,season,style,status,finished_path,review_reason,created_at,processed_at")
     .order("created_at", { ascending: false })
     .limit(30);
+  if (profile.role !== "owner") portraitQuery = portraitQuery.eq("created_by", user.id);
+  const { data: portraits, error } = await portraitQuery;
 
   if (error) {
     return NextResponse.json({
@@ -73,9 +75,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const context = await getOwnerContext();
+  const context = await getWorkspaceContext();
   if ("error" in context) return context.error;
-  const { user, admin } = context;
+  const { user, profile, admin } = context;
 
   let body: any;
   try { body = await request.json(); }
@@ -98,12 +100,13 @@ export async function POST(request: Request) {
 
   const { data: jobs, error: jobsError } = await admin
     .from("photo_jobs")
-    .select("id,status,finished_path")
+    .select("id,created_by,status,finished_path")
     .in("id", ids);
 
   if (jobsError) return NextResponse.json({ error: jobsError.message }, { status: 500 });
   if (!jobs || jobs.length !== ids.length ||
-      jobs.some((job) => job.status !== "finished" || !job.finished_path)) {
+      jobs.some((job) => job.status !== "finished" || !job.finished_path ||
+        (profile.role !== "owner" && job.created_by !== user.id))) {
     return NextResponse.json({
       error: "Every selected dog must have a finished individual portrait first. Refresh and try again.",
     }, { status: 409 });
