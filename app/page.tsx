@@ -294,7 +294,7 @@ async function normalize(file: File): Promise<File> {
 
       <p>
         Signed in as {profile.display_name}. Each photo is uploaded and
-        processed independently. Owners can optionally combine selected
+        processed independently. You can optionally combine selected
         finished photos into a household portrait.
       </p>
 
