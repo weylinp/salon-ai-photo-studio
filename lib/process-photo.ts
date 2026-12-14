@@ -106,7 +106,7 @@ export const processPhoto = inngest.createFunction(
         inspectImage(
           originalBuffer,
           original.mime,
-          "Inspect this grooming photo. Count visible dogs. Decide whether exactly one dog is clearly visible and the image is sufficiently clear and usable for a professional portrait. Be conservative: if uncertain, usable must be false."
+          "Inspect this grooming photo for hard blockers only. Count the visible dogs. Set usable=true when exactly one dog is identifiable and can reasonably be edited into a portrait. Set usable=false only when the dog count is not exactly one, the dog is substantially cut off or obscured, the dog is too blurry or dark to identify, or the image is otherwise impossible to edit reliably. IMPORTANT: Do NOT reject a photo just because the grooming salon is cluttered, grooming tools or a grooming table are visible, the background is busy, the dog has its mouth open, the dog is not centered, or the lighting/composition is imperfect. Those are exactly the kinds of issues the editing step is intended to improve. Preserve the dog's existing pose and expression during editing. Be conservative about identity and visibility, not about background or composition."
         )
     );
 
