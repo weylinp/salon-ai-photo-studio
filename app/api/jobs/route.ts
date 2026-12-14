@@ -105,8 +105,8 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Photo job not found." }, { status: 404 });
   }
 
-  if (job.status !== "needs_review" || !job.finished_path) {
-    return NextResponse.json({ error: "Only photos with an edited image awaiting review can be approved or rejected." }, { status: 409 });
+  if (job.status !== "needs_review") {
+    return NextResponse.json({ error: "Only photos awaiting review can be approved or rejected." }, { status: 409 });
   }
 
   const action = payload.action as "approve" | "reject";
@@ -122,6 +122,10 @@ export async function PATCH(request: Request) {
     }
 
     return NextResponse.json({ id: job.id, status: "rejected" });
+  }
+
+  if (!job.finished_path) {
+    return NextResponse.json({ error: "This photo has no edited image to approve. It can only be rejected." }, { status: 409 });
   }
 
   // Approved edits are copied into the Facebook-ready folder. Nothing is published.
