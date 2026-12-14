@@ -177,7 +177,11 @@ export default function OwnerDashboard() {
           : action === "force_edit"
             ? "proceed with the foreground dog and remove the partially visible background dog"
             : "send this photo through AI editing again";
-    if (!window.confirm(`Are you sure you want to ${label}?`)) return;
+    const confirmation =
+      action === "retry" && job.status === "prechecking"
+        ? "Restart this photo? Only continue if its Inngest run is failed or ended. Do not restart a run that is still queued or running."
+        : `Are you sure you want to ${label}?`;
+    if (!window.confirm(confirmation)) return;
 
     setActingId(job.id);
     setError("");
@@ -467,7 +471,7 @@ export default function OwnerDashboard() {
                       <a className="owner-text-link" href={job.original_url} target="_blank" rel="noreferrer">Open original</a>
                     )}
                   </div>
-                  {isOwner && (job.status === "needs_review" || job.status === "uploaded" || job.status === "failed") && (
+                  {isOwner && (job.status === "needs_review" || job.status === "uploaded" || job.status === "failed" || job.status === "prechecking") && (
                     <div className="owner-actions">
                       {!job.finished_url && (
                         <button
@@ -476,13 +480,17 @@ export default function OwnerDashboard() {
                           disabled={actingId === job.id}
                           title={job.status === "needs_review"
                             ? "Owner override: keep the main foreground dog and remove the partially visible background dog."
-                            : "Send this saved original photo through the AI editing pipeline."}
+                            : job.status === "prechecking"
+                              ? "Restart only if the corresponding Inngest run has failed or ended."
+                              : "Send this saved original photo through the AI editing pipeline."}
                         >
                           {actingId === job.id
                             ? "Sending…"
                             : job.status === "needs_review"
                               ? "Proceed anyway"
-                              : "Retry processing"}
+                              : job.status === "prechecking"
+                                ? "Restart failed run"
+                                : "Retry processing"}
                         </button>
                       )}
                       {job.status === "needs_review" && (
