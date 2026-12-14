@@ -148,7 +148,10 @@ export default function OwnerDashboard() {
   const reviewCount = jobs.filter((job) => job.status === "needs_review").length;
   const finishedCount = jobs.filter((job) => job.status === "finished").length;
   const processingCount = jobs.filter((job) =>
-    ["uploaded", "prechecking", "processing", "quality_check"].includes(job.status)
+    ["prechecking", "processing", "quality_check"].includes(job.status)
+  ).length;
+  const waitingRetryCount = jobs.filter((job) =>
+    ["uploaded", "failed"].includes(job.status)
   ).length;
 
   return (
@@ -172,8 +175,8 @@ export default function OwnerDashboard() {
       <section className="owner-stats">
         <div className="owner-stat"><span>Needs review</span><strong>{reviewCount}</strong></div>
         <div className="owner-stat"><span>Finished</span><strong>{finishedCount}</strong></div>
-        <div className="owner-stat"><span>Processing</span><strong>{processingCount}</strong></div>
-        <div className="owner-stat"><span>Total shown</span><strong>{jobs.length}</strong></div>
+        <div className="owner-stat"><span>In progress</span><strong>{processingCount}</strong></div>
+        <div className="owner-stat"><span>Waiting to retry</span><strong>{waitingRetryCount}</strong></div>
       </section>
 
       {notice && <p className="owner-notice">{notice}</p>}
