@@ -106,18 +106,52 @@ export async function PATCH(request: Request) {
   }
 
   const action = payload.action as "approve" | "reject";
-  const update = action === "approve"
-    ? { status: "finished", review_reason: null, processed_at: new Date().toISOString() }
-    : { status: "rejected" };
+
+  if (action === "reject") {
+    const { error: updateError } = await admin
+      .from("photo_jobs")
+      .update({ status: "rejected" })
+      .eq("id", job.id);
+
+    if (updateError) {
+      return NextResponse.json({ error: updateError.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ id: job.id, status: "rejected" });
+  }
+
+  // Approved edits are copied into the Facebook-ready folder. Nothing is published.
+  const destinationPath = `facebook-ready/${job.created_by}/${job.id}/edited.png`;
+  if (job.finished_path !== destinationPath) {
+    const { error: copyError } = await admin.storage
+      .from("salon-photos")
+      .copy(job.finished_path, destinationPath);
+
+    if (copyError) {
+      return NextResponse.json({ error: `Could not move approved image to Facebook-ready storage: ${copyError.message}` }, { status: 500 });
+    }
+  }
 
   const { error: updateError } = await admin
     .from("photo_jobs")
-    .update(update)
+    .update({
+      status: "finished",
+      finished_path: destinationPath,
+      review_reason: null,
+      processed_at: new Date().toISOString(),
+    })
     .eq("id", job.id);
 
   if (updateError) {
+    if (job.finished_path !== destinationPath) {
+      await admin.storage.from("salon-photos").remove([destinationPath]);
+    }
     return NextResponse.json({ error: updateError.message }, { status: 500 });
   }
 
-  return NextResponse.json({ id: job.id, status: update.status });
+  if (job.finished_path !== destinationPath) {
+    await admin.storage.from("salon-photos").remove([job.finished_path]);
+  }
+
+  return NextResponse.json({ id: job.id, status: "finished" });
 }
