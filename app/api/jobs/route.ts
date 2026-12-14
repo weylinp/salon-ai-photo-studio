@@ -92,7 +92,7 @@ export async function PATCH(request: Request) {
   }
 
   const payload = body as { id?: unknown; action?: unknown };
-  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject", "retry"].includes(String(payload.action))) {
+  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject", "retry", "force_edit"].includes(String(payload.action))) {
     return NextResponse.json({ error: "A job ID and approve, reject, or retry action are required." }, { status: 400 });
   }
 
@@ -106,7 +106,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Photo job not found." }, { status: 404 });
   }
 
-  const action = payload.action as "approve" | "reject" | "retry";
+  const action = payload.action as "approve" | "reject" | "retry" | "force_edit";
 
   // Retry stuck uploads and photos stopped by the pre-edit check.
   // Move the row to prechecking first so a second click cannot enqueue it again.
@@ -153,6 +153,51 @@ export async function PATCH(request: Request) {
         .eq("status", "prechecking");
 
       return NextResponse.json({ error: "Could not restart AI processing. Please try again." }, { status: 503 });
+    }
+
+    return NextResponse.json({ id: job.id, status: "prechecking" });
+  }
+
+  if (action === "force_edit") {
+    if (job.status !== "needs_review" || job.finished_path) {
+      return NextResponse.json({
+        error: "Proceed anyway is available only for a photo flagged before editing with no edited image.",
+      }, { status: 409 });
+    }
+
+    const { data: claimed, error: claimError } = await admin
+      .from("photo_jobs")
+      .update({ status: "prechecking", review_reason: null, dog_count: null })
+      .eq("id", job.id)
+      .eq("status", "needs_review")
+      .select("id")
+      .maybeSingle();
+
+    if (claimError) {
+      return NextResponse.json({ error: claimError.message }, { status: 500 });
+    }
+    if (!claimed) {
+      return NextResponse.json({
+        error: "This photo has already been picked up or changed. Refresh the dashboard.",
+      }, { status: 409 });
+    }
+
+    try {
+      await inngest.send({
+        name: "salon/photo.uploaded",
+        data: { jobId: job.id, forceEdit: true },
+      });
+    } catch {
+      await admin
+        .from("photo_jobs")
+        .update({
+          status: "needs_review",
+          review_reason: job.review_reason,
+        })
+        .eq("id", job.id)
+        .eq("status", "prechecking");
+
+      return NextResponse.json({ error: "Could not start the owner-approved edit. Please try again." }, { status: 503 });
     }
 
     return NextResponse.json({ id: job.id, status: "prechecking" });
