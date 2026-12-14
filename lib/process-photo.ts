@@ -79,7 +79,7 @@ export const processPhoto = inngest.createFunction(
     await step.run("mark-prechecking", async () => {
       const { error } = await admin
         .from("photo_jobs")
-        .update({ status: "prechecking" })
+        .update({ status: "prechecking", error_message: null, review_reason: null })
         .eq("id", jobId);
 
       if (error) throw error;
