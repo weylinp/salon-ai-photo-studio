@@ -109,7 +109,7 @@ export async function PATCH(request: Request) {
   const action = payload.action as "approve" | "reject" | "retry" | "force_edit";
 
   // Retry stuck uploads and photos stopped by the pre-edit check.
-  // Move the row to prechecking first so a second click cannot enqueue it again.
+  // Atomically claim the row with a different status so a second click cannot enqueue it again.
   if (action === "retry") {
     const retryable =
       (job.status === "uploaded" || job.status === "failed" || job.status === "prechecking") && !job.finished_path;
