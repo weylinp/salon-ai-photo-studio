@@ -87,3 +87,25 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 }
 
 .owner-review-hint { margin-top:8px !important; padding-top:8px; border-top:1px solid #f1dfc3; font-size:12px; }
+
+
+/* Household portrait creation and review */
+.owner-household-form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; align-items:end; }
+.owner-household-form label { margin:0; font-size:12px; color:#59616d; }
+.owner-household-form input,.owner-household-form select { display:block; width:100%; min-width:0; margin-top:6px; border:1px solid #cbd1da; border-radius:9px; padding:10px; background:white; color:#20242b; }
+.owner-household-submit { display:flex; flex-direction:column; gap:9px; align-items:flex-start; }
+.owner-household-submit span { color:#697381; font-size:12px; }
+.owner-select-source { display:flex; align-items:center; gap:7px; margin:0 0 9px; color:#245b91; font-size:12px; font-weight:700; }
+.owner-select-source input { width:16px; height:16px; margin:0; }
+.owner-household-gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.owner-household-card { min-width:0; border:1px solid #e3e6eb; border-radius:13px; padding:13px; }
+.owner-household-card h3 { margin:0 0 5px; font-size:15px; }
+.owner-household-card p { margin:3px 0; font-size:12px; }
+.owner-household-image { display:block; width:100%; max-height:360px; object-fit:contain; background:#f1f3f6; border-radius:9px; margin:10px 0; }
+@media (max-width:760px) {
+  .owner-household-form { grid-template-columns:1fr 1fr; }
+  .owner-household-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:480px) {
+  .owner-household-form,.owner-household-gallery { grid-template-columns:1fr; }
+}
