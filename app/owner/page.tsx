@@ -283,33 +283,41 @@ export default function OwnerDashboard() {
                       <a className="owner-text-link" href={job.original_url} target="_blank" rel="noreferrer">Open original</a>
                     )}
                   </div>
-                  {job.status === "needs_review" && (
+                  {(job.status === "needs_review" || job.status === "uploaded" || job.status === "failed") && (
                     <div className="owner-actions">
                       {!job.finished_url && (
                         <button
                           className="owner-button"
                           onClick={() => void review(job, "retry")}
                           disabled={actingId === job.id}
-                          title="Send this original photo through the AI editing pipeline."
+                          title="Send this saved original photo through the AI editing pipeline."
                         >
-                          {actingId === job.id ? "Sending…" : "Send to AI edit"}
+                          {actingId === job.id
+                            ? "Sending…"
+                            : job.status === "needs_review"
+                              ? "Send to AI edit"
+                              : "Retry processing"}
                         </button>
                       )}
-                      <button
-                        className="owner-button owner-button-secondary"
-                        onClick={() => void review(job, "reject")}
-                        disabled={actingId === job.id}
-                      >
-                        Reject
-                      </button>
-                      <button
-                        className="owner-button"
-                        onClick={() => void review(job, "approve")}
-                        disabled={actingId === job.id || !job.finished_url}
-                        title={!job.finished_url ? "There is no edited image to approve." : "Approve and move to Facebook-ready storage"}
-                      >
-                        {actingId === job.id ? "Saving…" : "Approve"}
-                      </button>
+                      {job.status === "needs_review" && (
+                        <>
+                          <button
+                            className="owner-button owner-button-secondary"
+                            onClick={() => void review(job, "reject")}
+                            disabled={actingId === job.id}
+                          >
+                            Reject
+                          </button>
+                          <button
+                            className="owner-button"
+                            onClick={() => void review(job, "approve")}
+                            disabled={actingId === job.id || !job.finished_url}
+                            title={!job.finished_url ? "There is no edited image to approve." : "Approve and move to Facebook-ready storage"}
+                          >
+                            {actingId === job.id ? "Saving…" : "Approve"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
