@@ -45,10 +45,13 @@ export async function GET() {
   const employeeNames = new Map((employees ?? []).map((employee) => [employee.user_id, employee.display_name]));
 
   const enriched = await Promise.all((jobs ?? []).map(async (job) => {
-    const [originalResult, finishedResult] = await Promise.all([
+    const [originalResult, finishedResult, downloadResult] = await Promise.all([
       admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 10),
       job.finished_path
         ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 10)
+        : Promise.resolve({ data: null, error: null }),
+      job.finished_path
+        ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 10, { download: "edited.png" })
         : Promise.resolve({ data: null, error: null }),
     ]);
 
@@ -64,6 +67,7 @@ export async function GET() {
       employee_name: employeeNames.get(job.created_by) ?? "Unknown employee",
       original_url: originalResult.data?.signedUrl ?? null,
       finished_url: finishedResult.data?.signedUrl ?? null,
+      finished_download_url: downloadResult.data?.signedUrl ?? null,
     };
   }));
 
