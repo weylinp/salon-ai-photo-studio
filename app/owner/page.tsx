@@ -43,6 +43,7 @@ const STATUS_OPTIONS = [
 
 export default function OwnerDashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [isOwner, setIsOwner] = useState(false);
   const [householdPortraits, setHouseholdPortraits] = useState<HouseholdPortrait[]>([]);
   const [householdSetupError, setHouseholdSetupError] = useState("");
   const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
@@ -74,11 +75,12 @@ export default function OwnerDashboard() {
       }
 
       const profile = await profileResponse.json();
-      if (profile.role !== "owner") {
+      if (!["owner", "employee"].includes(profile.role)) {
         setAccessDenied(true);
         setJobs([]);
         return;
       }
+      setIsOwner(profile.role === "owner");
 
       const response = await fetch("/api/jobs", { cache: "no-store" });
       const body = await response.json();
@@ -215,8 +217,8 @@ export default function OwnerDashboard() {
           <a href="/" className="owner-brand">🐾 Salon AI Photo Studio</a>
         </header>
         <section className="owner-panel">
-          <h1>Owner access required</h1>
-          <p>This dashboard is available only to an active owner account.</p>
+          <h1>Salon account required</h1>
+          <p>This workspace is available only to an active salon owner or employee account.</p>
           <a className="owner-button owner-button-secondary" href="/">Return to photo uploads</a>
         </section>
       </main>
@@ -241,9 +243,9 @@ export default function OwnerDashboard() {
 
       <div className="owner-title-row">
         <div>
-          <p className="owner-eyebrow">OWNER WORKSPACE</p>
-          <h1>Photo review dashboard</h1>
-          <p className="owner-subtitle">Compare originals with AI edits, review flagged photos, and download approved images.</p>
+          <p className="owner-eyebrow">{isOwner ? "OWNER WORKSPACE" : "EMPLOYEE WORKSPACE"}</p>
+          <h1>{isOwner ? "Photo review dashboard" : "My photo workspace"}</h1>
+          <p className="owner-subtitle">{isOwner ? "Review salon photos and create household portraits from finished dog photos." : "View your uploaded photos and combine dogs from the same household into one portrait."}</p>
         </div>
         <button className="owner-button" onClick={() => void refresh()} disabled={loading}>
           {loading ? "Refreshing…" : "Refresh"}
@@ -379,13 +381,15 @@ export default function OwnerDashboard() {
               <option value="fall">Fall</option>
             </select>
           </label>
-          <label>
-            Employee
-            <select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
-              <option value="all">All employees</option>
-              {employees.map((employee) => <option key={employee} value={employee}>{employee}</option>)}
-            </select>
-          </label>
+          {isOwner && (
+            <label>
+              Employee
+              <select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
+                <option value="all">All employees</option>
+                {employees.map((employee) => <option key={employee} value={employee}>{employee}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             Upload date
             <input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} />
@@ -463,7 +467,7 @@ export default function OwnerDashboard() {
                       <a className="owner-text-link" href={job.original_url} target="_blank" rel="noreferrer">Open original</a>
                     )}
                   </div>
-                  {(job.status === "needs_review" || job.status === "uploaded" || job.status === "failed") && (
+                  {isOwner && (job.status === "needs_review" || job.status === "uploaded" || job.status === "failed") && (
                     <div className="owner-actions">
                       {!job.finished_url && (
                         <button
