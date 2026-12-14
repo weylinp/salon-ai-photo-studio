@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { inngest } from "@/lib/inngest";
 
 async function getContext() {
   const auth = await createClient();
@@ -91,13 +92,13 @@ export async function PATCH(request: Request) {
   }
 
   const payload = body as { id?: unknown; action?: unknown };
-  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject"].includes(String(payload.action))) {
-    return NextResponse.json({ error: "A job ID and approve/reject action are required." }, { status: 400 });
+  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject", "retry"].includes(String(payload.action))) {
+    return NextResponse.json({ error: "A job ID and approve, reject, or retry action are required." }, { status: 400 });
   }
 
   const { data: job, error: lookupError } = await admin
     .from("photo_jobs")
-    .select("id,status,finished_path,created_by")
+    .select("id,status,finished_path,created_by,review_reason")
     .eq("id", payload.id)
     .single();
 
@@ -106,10 +107,42 @@ export async function PATCH(request: Request) {
   }
 
   if (job.status !== "needs_review") {
-    return NextResponse.json({ error: "Only photos awaiting review can be approved or rejected." }, { status: 409 });
+    return NextResponse.json({ error: "Only photos awaiting review can be approved, rejected, or retried." }, { status: 409 });
   }
 
-  const action = payload.action as "approve" | "reject";
+  const action = payload.action as "approve" | "reject" | "retry";
+
+  // Re-run the AI edit only when the pre-check stopped before creating an edited image.
+  if (action === "retry") {
+    if (job.finished_path) {
+      return NextResponse.json({ error: "This photo already has an edited image. Approve or reject that edit instead." }, { status: 409 });
+    }
+
+    const { error: resetError } = await admin
+      .from("photo_jobs")
+      .update({ status: "uploaded", review_reason: null, dog_count: null })
+      .eq("id", job.id);
+
+    if (resetError) {
+      return NextResponse.json({ error: resetError.message }, { status: 500 });
+    }
+
+    try {
+      await inngest.send({ name: "salon/photo.uploaded", data: { jobId: job.id } });
+    } catch {
+      await admin
+        .from("photo_jobs")
+        .update({
+          status: "needs_review",
+          review_reason: job.review_reason || "Could not restart photo processing.",
+        })
+        .eq("id", job.id);
+
+      return NextResponse.json({ error: "Could not restart AI processing. Please try again." }, { status: 503 });
+    }
+
+    return NextResponse.json({ id: job.id, status: "uploaded" });
+  }
 
   if (action === "reject") {
     const { error: updateError } = await admin
