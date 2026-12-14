@@ -85,3 +85,5 @@ button:disabled { opacity:.5; cursor:not-allowed; }
   .owner-image-wrap img { height:180px; }
   .owner-panel { padding:14px; }
 }
+
+.owner-review-hint { margin-top:8px !important; padding-top:8px; border-top:1px solid #f1dfc3; font-size:12px; }
