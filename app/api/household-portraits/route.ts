@@ -24,18 +24,24 @@ async function getWorkspaceContext() {
   return { user, profile, admin };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const context = await getWorkspaceContext();
   if ("error" in context) return context.error;
   const { user, profile, admin } = context;
 
-  let portraitQuery = admin
+  const url = new URL(request.url);
+  const metadataOnly = url.searchParams.get("metadataOnly") === "1";
+  const ids = (url.searchParams.get("ids") || "").split(",").filter(Boolean);
+
+  let query = admin
     .from("household_portraits")
-    .select("id,household_label,source_job_ids,season,style,status,finished_path,review_reason,created_at,processed_at")
+    .select("id,created_by,household_label,source_job_ids,season,style,status,finished_path,review_reason,created_at,processed_at")
     .order("created_at", { ascending: false })
     .limit(30);
-  if (profile.role !== "owner") portraitQuery = portraitQuery.eq("created_by", user.id);
-  const { data: portraits, error } = await portraitQuery;
+  if (profile.role !== "owner") query = query.eq("created_by", user.id);
+  if (ids.length) query = query.in("id", ids);
+
+  const { data: portraits, error } = await query;
 
   if (error) {
     return NextResponse.json({
@@ -45,14 +51,24 @@ export async function GET() {
     }, { status: 500 });
   }
 
+  if (metadataOnly) {
+    return NextResponse.json((portraits ?? []).map((portrait) => ({
+      id: portrait.id,
+      status: portrait.status,
+      review_reason: portrait.review_reason,
+      finished_path: portrait.finished_path,
+      processed_at: portrait.processed_at,
+    })));
+  }
+
   const enriched = await Promise.all((portraits ?? []).map(async (portrait) => {
     const image = portrait.finished_path
-      ? await admin.storage.from("salon-photos").createSignedUrl(portrait.finished_path, 60 * 10)
+      ? await admin.storage.from("salon-photos").createSignedUrl(portrait.finished_path, 60 * 60)
       : { data: null };
     const download = portrait.finished_path
       ? await admin.storage.from("salon-photos").createSignedUrl(
-          portrait.finished_path, 60 * 10,
-          { download: `${portrait.household_label || "household"}-portrait.png` }
+          portrait.finished_path, 60 * 60,
+          { download: `${portrait.household_label || "household"}-portrait.png`
         )
       : { data: null };
 
@@ -66,6 +82,7 @@ export async function GET() {
       review_reason: portrait.review_reason,
       created_at: portrait.created_at,
       processed_at: portrait.processed_at,
+      finished_path: portrait.finished_path,
       finished_url: image.data?.signedUrl ?? null,
       finished_download_url: download.data?.signedUrl ?? null,
     };
