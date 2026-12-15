@@ -127,3 +127,9 @@ button:disabled { opacity:.5; cursor:not-allowed; }
   .owner-team-row { align-items:flex-start; flex-direction:column; }
   .owner-team-meta { justify-content:flex-start; }
 }
+
+
+/* Destructive photo actions */
+.owner-button-danger { background:#fff0ef; color:#9d2c25; border:1px solid #f0cbc8; }
+.owner-button-danger:hover { background:#fce5e3; }
+.owner-card-footer { align-items:center; }
