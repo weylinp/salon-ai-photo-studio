@@ -46,6 +46,7 @@ export async function GET() {
     .map((authUser) => {
       const profile = profileByUserId.get(authUser.id);
       return {
+        user_id: authUser.id,
         email: authUser.email,
         display_name: profile?.display_name ?? null,
         role: profile?.role ?? null,
