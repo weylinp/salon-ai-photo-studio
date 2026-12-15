@@ -2,6 +2,44 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest";
+import { createPhotoThumbnail, editedThumbnailPath, originalThumbnailPath } from "@/lib/image-thumbnails";
+
+async function createOrGetThumbnailUrl(
+  admin: ReturnType<typeof createAdminClient>,
+  sourcePath: string,
+  thumbnailPath: string
+): Promise<string | null> {
+  const bucket = admin.storage.from("salon-photos");
+
+  // Reuse a stored preview when it already exists; old photos are converted once on demand.
+  const { data: existing } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
+  if (existing?.signedUrl) return existing.signedUrl;
+
+  const { data: source, error: downloadError } = await bucket.download(sourcePath);
+  if (downloadError || !source) {
+    console.error("Could not load source for thumbnail:", sourcePath, downloadError?.message);
+    return null;
+  }
+
+  try {
+    const thumbnail = await createPhotoThumbnail(Buffer.from(await source.arrayBuffer()));
+    const { error: uploadError } = await bucket.upload(thumbnailPath, thumbnail, {
+      contentType: "image/webp",
+      cacheControl: "3600",
+      upsert: true,
+    });
+    if (uploadError) {
+      console.error("Could not save photo thumbnail:", thumbnailPath, uploadError.message);
+      return null;
+    }
+
+    const { data: signed } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
+    return signed?.signedUrl ?? null;
+  } catch (error) {
+    console.error("Photo thumbnail generation failed:", thumbnailPath, error);
+    return null;
+  }
+}
 
 async function getContext() {
   const auth = await createClient();
@@ -91,7 +129,9 @@ export async function GET(request: Request) {
   const employeeNames = new Map((employees ?? []).map((employee) => [employee.user_id, employee.display_name]));
 
   const enriched = await Promise.all((jobs ?? []).map(async (job: any) => {
-    const [originalResult, finishedResult, downloadResult] = await Promise.all([
+    const originalPreviewPath = originalThumbnailPath(job.created_by, job.id);
+    const editedPreviewPath = editedThumbnailPath(job.created_by, job.id);
+    const [originalResult, finishedResult, downloadResult, originalPreviewUrl, editedPreviewUrl] = await Promise.all([
       admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 60),
       job.finished_path
         ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 60)
@@ -99,6 +139,10 @@ export async function GET(request: Request) {
       job.finished_path
         ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 60, { download: "edited.png" })
         : Promise.resolve({ data: null, error: null }),
+      createOrGetThumbnailUrl(admin, job.original_path, originalPreviewPath),
+      job.finished_path
+        ? createOrGetThumbnailUrl(admin, job.finished_path, editedPreviewPath)
+        : Promise.resolve(null),
     ]);
 
     return {
@@ -115,6 +159,8 @@ export async function GET(request: Request) {
       employee_name: employeeNames.get(job.created_by) ?? "Unknown employee",
       original_url: originalResult.data?.signedUrl ?? null,
       finished_url: finishedResult.data?.signedUrl ?? null,
+      original_thumb_url: originalPreviewUrl,
+      finished_thumb_url: editedPreviewUrl,
       finished_download_url: downloadResult.data?.signedUrl ?? null,
       image_urls_expires_at: new Date(Date.now() + 55 * 60 * 1000).toISOString(),
     };
@@ -378,6 +424,8 @@ export async function DELETE(request: Request) {
   const storagePaths = [
     job.original_path,
     job.finished_path,
+    originalThumbnailPath(job.created_by, job.id),
+    editedThumbnailPath(job.created_by, job.id),
     `processing/${job.created_by}/${job.id}/edited.png`,
     `needs-review/${job.created_by}/${job.id}/edited.png`,
     `facebook-ready/${job.created_by}/${job.id}/edited.png`,
