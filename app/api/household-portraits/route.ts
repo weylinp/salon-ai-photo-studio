@@ -10,13 +10,17 @@ async function createOrGetThumbnailUrl(
   thumbnailPath: string
 ): Promise<string | null> {
   const bucket = admin.storage.from("salon-photos");
+  const sourceFallback = async () => {
+    const { data } = await bucket.createSignedUrl(sourcePath, 60 * 60);
+    return data?.signedUrl ?? null;
+  };
   const { data: existing } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
   if (existing?.signedUrl) return existing.signedUrl;
 
   const { data: source, error: downloadError } = await bucket.download(sourcePath);
   if (downloadError || !source) {
     console.error("Could not load household image for thumbnail:", downloadError?.message);
-    return null;
+    return sourceFallback();
   }
 
   try {
@@ -28,13 +32,13 @@ async function createOrGetThumbnailUrl(
     });
     if (uploadError) {
       console.error("Could not save household thumbnail:", uploadError.message);
-      return null;
+      return sourceFallback();
     }
     const { data: signed } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
-    return signed?.signedUrl ?? null;
+    return signed?.signedUrl ?? sourceFallback();
   } catch (error) {
     console.error("Household thumbnail generation failed:", error);
-    return null;
+    return sourceFallback();
   }
 }
 
