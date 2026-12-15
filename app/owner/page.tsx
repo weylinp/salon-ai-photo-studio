@@ -943,25 +943,27 @@ export default function OwnerDashboard() {
             if (event.target === event.currentTarget) setSelectedComparisonJobId(null);
           }}
         >
-          <section className="owner-compare-dialog" role="dialog" aria-modal="true" aria-labelledby="owner-compare-title">
-            <div className="owner-compare-header">
-              <div>
-                <p className="owner-compare-eyebrow">FULL-SCREEN PHOTO COMPARISON</p>
-                <h2 id="owner-compare-title">{comparisonJob.original_filename}</h2>
-                <p>Inspect the coat, face, markings, and fine fur detail in both images.</p>
-              </div>
-              <button type="button" className="owner-button owner-button-secondary" onClick={() => setSelectedComparisonJobId(null)}>
-                Close comparison
-              </button>
-            </div>
+          <section className="owner-compare-dialog" role="dialog" aria-modal="true" aria-label={`Full-screen comparison: ${comparisonJob.original_filename}`}>
+            <button
+              type="button"
+              className="owner-compare-close"
+              onClick={() => setSelectedComparisonJobId(null)}
+              aria-label="Close comparison"
+              title="Close comparison"
+            >
+              <span aria-hidden="true">×</span>
+              <span>Close</span>
+            </button>
             <div className="owner-compare-images">
               <div className="owner-compare-image-panel">
                 <div className="owner-compare-image-label">ORIGINAL</div>
-                <img src={comparisonJob.original_url} alt={`Original ${comparisonJob.original_filename}`} loading="eager" decoding="async" />
+                <img className="owner-compare-image-backdrop" src={comparisonJob.original_url} alt="" aria-hidden="true" loading="eager" decoding="async" />
+                <img className="owner-compare-image-main" src={comparisonJob.original_url} alt={`Original ${comparisonJob.original_filename}`} loading="eager" decoding="async" />
               </div>
               <div className="owner-compare-image-panel">
                 <div className="owner-compare-image-label">AI EDIT</div>
-                <img src={comparisonJob.finished_url} alt={`AI edited ${comparisonJob.original_filename}`} loading="eager" decoding="async" />
+                <img className="owner-compare-image-backdrop" src={comparisonJob.finished_url} alt="" aria-hidden="true" loading="eager" decoding="async" />
+                <img className="owner-compare-image-main" src={comparisonJob.finished_url} alt={`AI edited ${comparisonJob.original_filename}`} loading="eager" decoding="async" />
               </div>
             </div>
           </section>
