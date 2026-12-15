@@ -133,3 +133,8 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .owner-button-danger { background:#fff0ef; color:#9d2c25; border:1px solid #f0cbc8; }
 .owner-button-danger:hover { background:#fce5e3; }
 .owner-card-footer { align-items:center; }
+
+
+/* Paginated gallery controls */
+.owner-load-more { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; padding:22px 0 6px; }
+.owner-load-more span { color:#697381; font-size:12px; }
