@@ -147,3 +147,63 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ id: portrait.id, status: "queued" }, { status: 202 });
 }
+
+
+export async function DELETE(request: Request) {
+  const context = await getWorkspaceContext();
+  if ("error" in context) return context.error;
+
+  const { user, profile, admin } = context;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  const payload = body as { id?: unknown };
+  if (typeof payload.id !== "string" || !payload.id) {
+    return NextResponse.json({ error: "A household portrait ID is required." }, { status: 400 });
+  }
+
+  const { data: portrait, error: lookupError } = await admin
+    .from("household_portraits")
+    .select("id,created_by,status,finished_path")
+    .eq("id", payload.id)
+    .single();
+
+  if (lookupError || !portrait) {
+    return NextResponse.json({ error: "Household portrait not found." }, { status: 404 });
+  }
+
+  if (profile.role !== "owner" && portrait.created_by !== user.id) {
+    return NextResponse.json({ error: "You can only delete household portraits you created." }, { status: 403 });
+  }
+
+  if (["queued", "processing"].includes(portrait.status)) {
+    return NextResponse.json({
+      error: "This household portrait is still processing. Wait until it finishes or fails before deleting it.",
+    }, { status: 409 });
+  }
+
+  if (portrait.finished_path) {
+    const { error: storageError } = await admin.storage
+      .from("salon-photos")
+      .remove([portrait.finished_path]);
+
+    if (storageError) {
+      return NextResponse.json({ error: `Could not delete the household image: ${storageError.message}` }, { status: 500 });
+    }
+  }
+
+  const { error: deleteError } = await admin
+    .from("household_portraits")
+    .delete()
+    .eq("id", portrait.id);
+
+  if (deleteError) {
+    return NextResponse.json({ error: deleteError.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ id: portrait.id, deleted: true });
+}
