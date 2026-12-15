@@ -82,6 +82,12 @@ export default function OwnerDashboard() {
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 350);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -128,7 +134,7 @@ export default function OwnerDashboard() {
       });
       if (employeeFilter !== "all") params.set("employeeId", employeeFilter);
       if (dateFilter) params.set("date", dateFilter);
-      if (search.trim()) params.set("search", search.trim());
+      if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
 
       const response = await fetch(`/api/jobs?${params.toString()}`, { cache: "no-store" });
       const body = await response.json();
@@ -152,7 +158,7 @@ export default function OwnerDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
+  }, [statusFilter, seasonFilter, employeeFilter, dateFilter, debouncedSearch]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || nextOffset >= totalJobs) return;
@@ -169,7 +175,7 @@ export default function OwnerDashboard() {
       });
       if (employeeFilter !== "all") params.set("employeeId", employeeFilter);
       if (dateFilter) params.set("date", dateFilter);
-      if (search.trim()) params.set("search", search.trim());
+      if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
 
       const response = await fetch(`/api/jobs?${params.toString()}`, { cache: "no-store" });
       const body = await response.json();
@@ -186,7 +192,7 @@ export default function OwnerDashboard() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, nextOffset, totalJobs, statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
+  }, [loadingMore, nextOffset, totalJobs, statusFilter, seasonFilter, employeeFilter, dateFilter, debouncedSearch]);
 
   const pollStatuses = useCallback(async () => {
     const jobIds = jobs.map((job) => job.id);
@@ -207,13 +213,17 @@ export default function OwnerDashboard() {
       let portraitMetadata: any[] = [];
       if (portraitMetaResponse.ok) portraitMetadata = await portraitMetaResponse.json();
 
+      const recentJobs = recentResponse.ok ? await recentResponse.json() : [];
       const knownJobIds = new Set(jobIds);
-      const hasNewMatchingJobs = (await recentResponse.json()).some((item: any) =>
+      const hasNewMatchingJobs = recentJobs.some((item: any) =>
         !knownJobIds.has(item.id) &&
         (statusFilter === "all" || item.status === statusFilter)
       );
 
-      if (hasNewMatchingJobs) {
+      const knownPortraitIds = new Set(portraitIds);
+      const hasNewPortraits = portraitMetadata.some((item) => !knownPortraitIds.has(item.id));
+
+      if (hasNewMatchingJobs || hasNewPortraits) {
         // A new upload arrived; refresh the first page and its image links once.
         await refresh();
         return;
@@ -368,6 +378,8 @@ export default function OwnerDashboard() {
       if (!response.ok) throw new Error(body.error || "Could not delete photo.");
 
       setJobs((current) => current.filter((item) => item.id !== job.id));
+      setTotalJobs((current) => Math.max(0, current - 1));
+      setNextOffset((current) => Math.max(0, current - 1));
       setSelectedJobIds((current) => current.filter((id) => id !== job.id));
       setNotice("Photo and its individual stored images were deleted.");
     } catch (err) {
@@ -638,7 +650,7 @@ export default function OwnerDashboard() {
         <div className="owner-section-heading">
           <div>
             <h2>Photo gallery</h2>
-            <p>Showing {filteredJobs.length} of {totalJobs} matching photo(s). Load more to view older uploads.</p>
+            <p>Showing {filteredJobs.length} of {totalJobs} matching photo(s). Load more to view older uploads. Search by filename or review reason.</p>
           </div>
           <a className="owner-text-link" href="/">Upload more photos</a>
         </div>
@@ -679,7 +691,7 @@ export default function OwnerDashboard() {
           </label>
           <label className="owner-search">
             Search
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filename, employee, review reason" />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filename or review reason" />
           </label>
         </div>
 
