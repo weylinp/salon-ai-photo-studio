@@ -59,7 +59,10 @@ export async function POST(request: Request) {
     mime_type: file.type, file_size: file.size, season, style, status: "uploaded"
   });
   if (dbError) {
-    await admin.storage.from("salon-photos").remove([path]);
+    await admin.storage.from("salon-photos").remove([
+      path,
+      originalThumbnailPath(user.id, id),
+    ]);
     return NextResponse.json({ error: dbError.message }, { status: 500 });
   }
 
