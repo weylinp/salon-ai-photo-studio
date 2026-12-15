@@ -131,10 +131,27 @@ export default function Home() {
   }
 
 async function normalize(file: File): Promise<File> {
+  const fileType = file.type.toLowerCase();
+  const hasHeicExtension = /\.(heic|heif)$/i.test(file.name);
+  const hasHeicMime = fileType.includes("heic") || fileType.includes("heif");
+
+  // JPEG, PNG and WebP are already upload-ready. Do not run the HEIC parser on them.
+  if (!hasHeicExtension && !hasHeicMime &&
+      ["image/jpeg", "image/png", "image/webp"].includes(fileType)) {
+    return file;
+  }
+
   const { isHeic, convertHeic } = await import("@su-engineering/heic");
 
-  // Inspect the actual file contents rather than relying only on its name.
-  const detected = await isHeic(file);
+  let detected: { isHeic: boolean };
+  try {
+    // Inspect the file contents for ambiguous or HEIC-labelled images.
+    detected = await isHeic(file);
+  } catch (error) {
+    console.error("Photo format detection failed:", error);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not inspect ${file.name}: ${reason}`);
+  }
 
   if (!detected.isHeic) {
     return file;
@@ -159,10 +176,8 @@ async function normalize(file: File): Promise<File> {
     });
   } catch (error) {
     console.error("HEIC conversion failed:", error);
-
-    throw new Error(
-      `Could not convert ${file.name}. Please try another photo.`
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not convert ${file.name}: ${reason}`);
   }
 }
 
@@ -183,15 +198,33 @@ async function normalize(file: File): Promise<File> {
         form.append("season", season);
         form.append("style", style);
 
+        setMessage(`Uploading ${success + 1} of ${files.length}: ${file.name}`);
+
         const response = await fetch("/api/upload", {
           method: "POST",
           body: form,
         });
 
-        const body = await response.json();
+        // Read text first so Safari shows a useful message if a server/proxy returns HTML.
+        const responseText = await response.text();
+        let body: { error?: string; id?: string; status?: string } = {};
+        try {
+          body = responseText ? JSON.parse(responseText) : {};
+        } catch (parseError) {
+          console.error("Upload endpoint returned a non-JSON response:", {
+            status: response.status,
+            statusText: response.statusText,
+            contentType: response.headers.get("content-type"),
+            bodyStart: responseText.slice(0, 500),
+            parseError,
+          });
+          throw new Error(
+            `Upload server returned an unexpected response (HTTP ${response.status} ${response.statusText || ""}). Please tell the owner this status and try again.`
+          );
+        }
 
         if (!response.ok) {
-          throw new Error(body.error || "Upload failed");
+          throw new Error(body.error || `Upload failed (HTTP ${response.status}).`);
         }
 
         success++;
