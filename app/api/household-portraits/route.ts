@@ -2,6 +2,41 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest";
+import { createPhotoThumbnail, householdThumbnailPath } from "@/lib/image-thumbnails";
+
+async function createOrGetThumbnailUrl(
+  admin: ReturnType<typeof createAdminClient>,
+  sourcePath: string,
+  thumbnailPath: string
+): Promise<string | null> {
+  const bucket = admin.storage.from("salon-photos");
+  const { data: existing } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
+  if (existing?.signedUrl) return existing.signedUrl;
+
+  const { data: source, error: downloadError } = await bucket.download(sourcePath);
+  if (downloadError || !source) {
+    console.error("Could not load household image for thumbnail:", downloadError?.message);
+    return null;
+  }
+
+  try {
+    const thumbnail = await createPhotoThumbnail(Buffer.from(await source.arrayBuffer()));
+    const { error: uploadError } = await bucket.upload(thumbnailPath, thumbnail, {
+      contentType: "image/webp",
+      cacheControl: "3600",
+      upsert: true,
+    });
+    if (uploadError) {
+      console.error("Could not save household thumbnail:", uploadError.message);
+      return null;
+    }
+    const { data: signed } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
+    return signed?.signedUrl ?? null;
+  } catch (error) {
+    console.error("Household thumbnail generation failed:", error);
+    return null;
+  }
+}
 
 async function getWorkspaceContext() {
   const auth = await createClient();
@@ -62,15 +97,20 @@ export async function GET(request: Request) {
   }
 
   const enriched = await Promise.all((portraits ?? []).map(async (portrait) => {
-    const image = portrait.finished_path
-      ? await admin.storage.from("salon-photos").createSignedUrl(portrait.finished_path, 60 * 60)
-      : { data: null };
-    const download = portrait.finished_path
-      ? await admin.storage.from("salon-photos").createSignedUrl(
-          portrait.finished_path, 60 * 60,
-          { download: `${portrait.household_label || "household"}-portrait.png` }
-        )
-      : { data: null };
+    const [image, download, thumbnailUrl] = portrait.finished_path
+      ? await Promise.all([
+          admin.storage.from("salon-photos").createSignedUrl(portrait.finished_path, 60 * 60),
+          admin.storage.from("salon-photos").createSignedUrl(
+            portrait.finished_path, 60 * 60,
+            { download: `${portrait.household_label || "household"}-portrait.png` }
+          ),
+          createOrGetThumbnailUrl(
+            admin,
+            portrait.finished_path,
+            householdThumbnailPath(portrait.created_by, portrait.id)
+          ),
+        ])
+      : [{ data: null }, { data: null }, null];
 
     return {
       id: portrait.id,
@@ -84,6 +124,7 @@ export async function GET(request: Request) {
       processed_at: portrait.processed_at,
       finished_path: portrait.finished_path,
       finished_url: image.data?.signedUrl ?? null,
+      finished_thumb_url: thumbnailUrl,
       finished_download_url: download.data?.signedUrl ?? null,
       image_urls_expires_at: new Date(Date.now() + 55 * 60 * 1000).toISOString(),
     };
@@ -207,7 +248,10 @@ export async function DELETE(request: Request) {
   if (portrait.finished_path) {
     const { error: storageError } = await admin.storage
       .from("salon-photos")
-      .remove([portrait.finished_path]);
+      .remove([
+        portrait.finished_path,
+        householdThumbnailPath(portrait.created_by, portrait.id),
+      ]);
 
     if (storageError) {
       return NextResponse.json({ error: `Could not delete the household image: ${storageError.message}` }, { status: 500 });
