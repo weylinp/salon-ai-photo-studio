@@ -138,3 +138,309 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 /* Paginated gallery controls */
 .owner-load-more { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; padding:22px 0 6px; }
 .owner-load-more span { color:#697381; font-size:12px; }
+
+
+/* App-wide dark theme */
+:root {
+  color-scheme: dark;
+  --app-bg: #0b1017;
+  --app-surface: #131b25;
+  --app-surface-raised: #182331;
+  --app-border: #2a394a;
+  --app-text: #e8eef6;
+  --app-muted: #a1afbf;
+  --app-link: #8fc3ff;
+  --app-button: #29435f;
+  --app-button-hover: #365878;
+}
+
+html,
+body {
+  background: var(--app-bg);
+  color: var(--app-text);
+}
+
+body {
+  background-image: radial-gradient(ellipse at top, rgba(37, 66, 95, .20), transparent 48%);
+}
+
+h1, h2, h3, h4, strong, b {
+  color: var(--app-text);
+}
+
+p,
+label,
+.owner-filters label,
+.owner-household-form label {
+  color: var(--app-muted);
+}
+
+.card,
+.owner-panel,
+.owner-stat,
+.owner-photo-card,
+.owner-household-card {
+  background: var(--app-surface);
+  border-color: var(--app-border);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .18);
+}
+
+input,
+select,
+textarea,
+input[type=email],
+input[type=text],
+input[type=search],
+input[type=date],
+.owner-filters input,
+.owner-filters select,
+.owner-household-form input,
+.owner-household-form select {
+  color: var(--app-text);
+  background: #0e151e;
+  border-color: #34465a;
+}
+
+input::placeholder {
+  color: #8292a5;
+  opacity: 1;
+}
+
+input[type=file] {
+  color: var(--app-muted);
+  background: #0e151e;
+  border-color: #40556c;
+}
+
+input[type=file]::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 12px;
+  color: var(--app-text);
+  background: #24384d;
+  border: 1px solid #40556c;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+input[type=checkbox] {
+  accent-color: #78b7f5;
+}
+
+button,
+.owner-button {
+  background: var(--app-button);
+  color: #f5f9ff;
+  border: 1px solid #3b5876;
+}
+
+button:hover:not(:disabled),
+.owner-button:hover:not(:disabled) {
+  background: var(--app-button-hover);
+}
+
+.secondary,
+.owner-button-secondary {
+  color: var(--app-text);
+  background: #202c3a;
+  border-color: #3a4a5d;
+}
+
+.secondary:hover:not(:disabled),
+.owner-button-secondary:hover:not(:disabled) {
+  background: #2a3a4c;
+}
+
+.owner-button-danger {
+  color: #ffb9b4;
+  background: #3a2025;
+  border-color: #754047;
+}
+
+.owner-button-danger:hover:not(:disabled) {
+  color: #ffe2df;
+  background: #51282f;
+}
+
+.owner-brand {
+  color: var(--app-text);
+}
+
+.owner-text-link,
+.owner-dashboard-link {
+  color: var(--app-link);
+}
+
+.owner-text-link:hover,
+.owner-dashboard-link:hover {
+  color: #b8d9ff;
+}
+
+.small,
+.owner-footnote,
+.owner-stat span,
+.owner-household-submit span,
+.owner-account-count {
+  color: var(--app-muted);
+}
+
+.owner-stat strong {
+  color: #f4f7fb;
+}
+
+.owner-status,
+.status {
+  color: #dce6f2;
+  background: #263342;
+}
+
+.owner-status-finished,
+.status.finished {
+  color: #a7edc0;
+  background: #173b2a;
+  border: 1px solid #285b40;
+}
+
+.owner-status-needs_review,
+.owner-status-failed,
+.status.needs_review,
+.status.failed {
+  color: #ffd38c;
+  background: #49351c;
+  border: 1px solid #705126;
+}
+
+.owner-status-rejected {
+  color: #ffb9b4;
+  background: #452329;
+  border: 1px solid #71343d;
+}
+
+.owner-image-wrap img,
+.owner-household-image {
+  background: #0b1119;
+  border: 1px solid #263548;
+}
+
+.owner-image-missing {
+  color: #a8b5c5;
+  background: #0e151e;
+  border: 1px dashed #34465a;
+}
+
+.owner-review-reason {
+  color: #ffdfab;
+  background: #392b1b;
+  border: 1px solid #634a27;
+}
+
+.owner-review-reason p,
+.owner-review-hint {
+  color: #f0d5ad;
+}
+
+.owner-review-hint {
+  border-top-color: #644b2b;
+}
+
+.owner-notice,
+.notice {
+  color: #b8e9cb;
+  background: #173728;
+  border: 1px solid #285d43;
+}
+
+.owner-error,
+.error {
+  color: #ffc4bf;
+  background: #3d2024;
+  border: 1px solid #71383d;
+}
+
+.owner-empty {
+  color: var(--app-muted);
+}
+
+.owner-team-list {
+  border-top-color: var(--app-border);
+}
+
+.owner-team-row {
+  border-bottom-color: var(--app-border);
+}
+
+.owner-team-person span,
+.owner-team-meta {
+  color: var(--app-muted);
+}
+
+.owner-account-status {
+  color: #dce6f2;
+  background: #263342;
+}
+
+.owner-account-status.is-active {
+  color: #a7edc0;
+  background: #173b2a;
+}
+
+.owner-account-status.is-inactive {
+  color: #ffb9b4;
+  background: #452329;
+}
+
+.owner-account-status.is-pending {
+  color: #ffd38c;
+  background: #49351c;
+}
+
+.owner-team-person strong {
+  color: var(--app-text);
+}
+
+.owner-card-heading p,
+.owner-section-heading p,
+.owner-image-label {
+  color: var(--app-muted);
+}
+
+.owner-photo-card,
+.owner-household-card {
+  border-color: var(--app-border);
+}
+
+.owner-load-more span {
+  color: var(--app-muted);
+}
+
+.owner-review-reason,
+.owner-image-missing,
+.owner-notice,
+.owner-error {
+  border-radius: 10px;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #8fc3ff;
+  outline-offset: 2px;
+}
+
+::selection {
+  color: #f7fbff;
+  background: #315b83;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .owner-button,
+  input,
+  select {
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+  }
+}
