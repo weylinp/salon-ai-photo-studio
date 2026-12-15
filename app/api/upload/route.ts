@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest";
+import { createPhotoThumbnail, originalThumbnailPath } from "@/lib/image-thumbnails";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -33,6 +34,25 @@ export async function POST(request: Request) {
   const bytes = Buffer.from(await file.arrayBuffer());
   const { error: storageError } = await admin.storage.from("salon-photos").upload(path, bytes, { contentType: file.type, upsert: false });
   if (storageError) return NextResponse.json({ error: storageError.message }, { status: 500 });
+
+  // Gallery previews are separate, small WebP files. The original above is kept untouched.
+  try {
+    const thumbnail = await createPhotoThumbnail(bytes);
+    const thumbnailPath = originalThumbnailPath(user.id, id);
+    const { error: thumbnailError } = await admin.storage.from("salon-photos").upload(
+      thumbnailPath,
+      thumbnail,
+      {
+        contentType: "image/webp",
+        cacheControl: "3600",
+        upsert: false,
+      }
+    );
+    if (thumbnailError) console.error("Original thumbnail upload failed:", thumbnailError.message);
+  } catch (thumbnailError) {
+    // Thumbnail failure must not block the original photo from being processed.
+    console.error("Original thumbnail generation failed:", thumbnailError);
+  }
 
   const { error: dbError } = await admin.from("photo_jobs").insert({
     id, created_by: user.id, original_filename: file.name, original_path: path,
