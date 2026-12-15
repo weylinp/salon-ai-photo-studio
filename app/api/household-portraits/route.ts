@@ -85,6 +85,7 @@ export async function GET(request: Request) {
       finished_path: portrait.finished_path,
       finished_url: image.data?.signedUrl ?? null,
       finished_download_url: download.data?.signedUrl ?? null,
+      image_urls_expires_at: new Date(Date.now() + 55 * 60 * 1000).toISOString(),
     };
   }));
 
