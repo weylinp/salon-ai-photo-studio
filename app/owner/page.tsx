@@ -365,7 +365,7 @@ export default function OwnerDashboard() {
   ) || householdPortraits.some((portrait) => ["queued", "processing"].includes(portrait.status));
 
   useEffect(() => {
-    const interval = activeWork ? 15000 : 60000;
+    const interval = activeWork ? 30000 : 90000;
     const tick = () => {
       if (document.visibilityState === "visible") void pollStatuses();
     };
