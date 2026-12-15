@@ -260,3 +260,95 @@ export async function PATCH(request: Request) {
 
   return NextResponse.json({ id: job.id, status: "finished" });
 }
+
+
+export async function DELETE(request: Request) {
+  const context = await getContext();
+  if ("error" in context) return context.error;
+
+  const { user, profile, admin } = context;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  const payload = body as { id?: unknown };
+  if (typeof payload.id !== "string" || !payload.id) {
+    return NextResponse.json({ error: "A photo job ID is required." }, { status: 400 });
+  }
+
+  const { data: job, error: lookupError } = await admin
+    .from("photo_jobs")
+    .select("id,created_by,status,original_path,finished_path")
+    .eq("id", payload.id)
+    .single();
+
+  if (lookupError || !job) {
+    return NextResponse.json({ error: "Photo not found." }, { status: 404 });
+  }
+
+  if (profile.role !== "owner" && job.created_by !== user.id) {
+    return NextResponse.json({ error: "You can only delete photos you uploaded." }, { status: 403 });
+  }
+
+  if (["prechecking", "processing", "quality_check"].includes(job.status)) {
+    return NextResponse.json({
+      error: "This photo is still processing. Wait until processing finishes or fails before deleting it.",
+    }, { status: 409 });
+  }
+
+  // Do not remove an individual source photo while its household group is still being generated.
+  const { data: relatedPortraits, error: portraitLookupError } = await admin
+    .from("household_portraits")
+    .select("id,status")
+    .contains("source_job_ids", [job.id]);
+
+  if (portraitLookupError) {
+    return NextResponse.json({ error: portraitLookupError.message }, { status: 500 });
+  }
+
+  const activePortrait = (relatedPortraits ?? []).find((portrait) =>
+    ["queued", "processing"].includes(portrait.status)
+  );
+  if (activePortrait) {
+    return NextResponse.json({
+      error: "This dog photo is part of a household portrait that is still being generated. Wait for that portrait to finish before deleting this photo.",
+    }, { status: 409 });
+  }
+
+  const storagePaths = [
+    job.original_path,
+    job.finished_path,
+    `processing/${job.created_by}/${job.id}/edited.png`,
+    `needs-review/${job.created_by}/${job.id}/edited.png`,
+    `facebook-ready/${job.created_by}/${job.id}/edited.png`,
+  ].filter((path): path is string => Boolean(path));
+
+  const uniquePaths = [...new Set(storagePaths)];
+  if (uniquePaths.length) {
+    const { error: storageError } = await admin.storage
+      .from("salon-photos")
+      .remove(uniquePaths);
+
+    if (storageError) {
+      return NextResponse.json({
+        error: `Could not delete the stored photo files: ${storageError.message}`,
+      }, { status: 500 });
+    }
+  }
+
+  const { error: deleteError } = await admin
+    .from("photo_jobs")
+    .delete()
+    .eq("id", job.id);
+
+  if (deleteError) {
+    return NextResponse.json({
+      error: `The image files were removed, but the photo record could not be deleted: ${deleteError.message}`,
+    }, { status: 500 });
+  }
+
+  return NextResponse.json({ id: job.id, deleted: true });
+}
