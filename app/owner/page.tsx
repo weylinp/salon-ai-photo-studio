@@ -16,6 +16,8 @@ type Job = {
   employee_name: string;
   original_url: string | null;
   finished_url: string | null;
+  original_thumb_url: string | null;
+  finished_thumb_url: string | null;
   finished_download_url: string | null;
   image_urls_expires_at: string;
 };
@@ -41,6 +43,7 @@ type HouseholdPortrait = {
   processed_at: string | null;
   finished_path: string | null;
   finished_url: string | null;
+  finished_thumb_url: string | null;
   finished_download_url: string | null;
   image_urls_expires_at: string;
 };
@@ -175,6 +178,8 @@ export default function OwnerDashboard() {
             ...fresh,
             original_url: reusable ? old!.original_url : fresh.original_url,
             finished_url: sameEdit ? old!.finished_url : fresh.finished_url,
+            original_thumb_url: reusable ? old!.original_thumb_url : fresh.original_thumb_url,
+            finished_thumb_url: sameEdit ? old!.finished_thumb_url : fresh.finished_thumb_url,
             finished_download_url: sameEdit ? old!.finished_download_url : fresh.finished_download_url,
             image_urls_expires_at: reusable ? old!.image_urls_expires_at : fresh.image_urls_expires_at,
           };
@@ -200,6 +205,7 @@ export default function OwnerDashboard() {
             return {
               ...fresh,
               finished_url: sameImage ? old!.finished_url : fresh.finished_url,
+              finished_thumb_url: sameImage ? old!.finished_thumb_url : fresh.finished_thumb_url,
               finished_download_url: sameImage ? old!.finished_download_url : fresh.finished_download_url,
               image_urls_expires_at: reusable ? old!.image_urls_expires_at : fresh.image_urls_expires_at,
             };
@@ -305,7 +311,7 @@ export default function OwnerDashboard() {
 
       const refreshJobIds = [...new Set([
         ...jobMetadata
-          .filter((item) => item.finished_path && !jobs.find((job) => job.id === item.id)?.finished_url)
+          .filter((item) => item.finished_path && (!jobs.find((job) => job.id === item.id)?.finished_url || !jobs.find((job) => job.id === item.id)?.finished_thumb_url))
           .map((item) => item.id),
         ...firstPageJobs
           .filter((job) => Date.parse(job.image_urls_expires_at || "1970-01-01") <= Date.now() + 60_000)
@@ -338,7 +344,7 @@ export default function OwnerDashboard() {
       const portraitMetaById = new Map(portraitMetadata.map((item) => [item.id, item]));
       const refreshPortraitIds = [...new Set([
         ...portraitMetadata
-          .filter((item) => item.finished_path && !householdPortraits.find((portrait) => portrait.id === item.id)?.finished_url)
+          .filter((item) => item.finished_path && (!householdPortraits.find((portrait) => portrait.id === item.id)?.finished_url || !householdPortraits.find((portrait) => portrait.id === item.id)?.finished_thumb_url))
           .map((item) => item.id),
         ...householdPortraits
           .filter((portrait) => Date.parse(portrait.image_urls_expires_at || "1970-01-01") <= Date.now() + 60_000)
@@ -718,7 +724,7 @@ export default function OwnerDashboard() {
                 </div>
                 {portrait.finished_url ? (
                   <a href={portrait.finished_url} target="_blank" rel="noreferrer">
-                    <img loading="lazy" decoding="async" className="owner-household-image" src={portrait.finished_url} alt={`Household portrait for ${portrait.household_label}`} />
+                    <img loading="lazy" decoding="async" className="owner-household-image" src={portrait.finished_thumb_url || portrait.finished_url || undefined} alt={`Household portrait for ${portrait.household_label}`} />
                   </a>
                 ) : (
                   <div className="owner-image-missing">The combined portrait is {portrait.status.replaceAll("_", " ")}.</div>
@@ -823,7 +829,7 @@ export default function OwnerDashboard() {
                     <div className="owner-image-label">Original</div>
                     {job.original_url ? (
                       <a href={job.original_url} target="_blank" rel="noreferrer">
-                        <img loading="lazy" decoding="async" src={job.original_url} alt={`Original ${job.original_filename}`} />
+                        <img loading="lazy" decoding="async" src={job.original_thumb_url || job.original_url || undefined} alt={`Original ${job.original_filename}`} />
                       </a>
                     ) : <div className="owner-image-missing">Original preview unavailable</div>}
                   </div>
@@ -831,7 +837,7 @@ export default function OwnerDashboard() {
                     <div className="owner-image-label">AI edit</div>
                     {job.finished_url ? (
                       <a href={job.finished_url} target="_blank" rel="noreferrer">
-                        <img loading="lazy" decoding="async" src={job.finished_url} alt={`AI edited ${job.original_filename}`} />
+                        <img loading="lazy" decoding="async" src={job.finished_thumb_url || job.finished_url || undefined} alt={`AI edited ${job.original_filename}`} />
                       </a>
                     ) : <div className="owner-image-missing">No edited image was saved for this job.</div>}
                   </div>
