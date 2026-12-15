@@ -38,6 +38,7 @@ type HouseholdPortrait = {
   status: string;
   review_reason: string | null;
   created_at: string;
+  processed_at: string | null;
   finished_path: string | null;
   finished_url: string | null;
   finished_download_url: string | null;
@@ -177,7 +178,10 @@ export default function OwnerDashboard() {
             const reusable =
               Boolean(old?.image_urls_expires_at) &&
               Date.parse(old!.image_urls_expires_at) > Date.now() + 60_000;
-            const sameImage = reusable && old?.finished_path === fresh.finished_path;
+            const sameImage =
+              reusable &&
+              old?.finished_path === fresh.finished_path &&
+              old?.processed_at === fresh.processed_at;
             return {
               ...fresh,
               finished_url: sameImage ? old!.finished_url : fresh.finished_url,
@@ -223,7 +227,7 @@ export default function OwnerDashboard() {
         return [...current, ...(body.jobs as Job[]).filter((job: Job) => !existing.has(job.id))];
       });
       setNextOffset((current) => current + (body.jobs as Job[]).length);
-      setTotalJobs(Number(body.totalCount) || totalJobs);
+      setTotalJobs(Number(body.totalCount ?? totalJobs));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load more photos.");
     } finally {
