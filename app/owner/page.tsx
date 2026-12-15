@@ -80,6 +80,7 @@ export default function OwnerDashboard() {
   const [actingId, setActingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deletingPortraitId, setDeletingPortraitId] = useState<string | null>(null);
+  const [selectedComparisonJobId, setSelectedComparisonJobId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("needs_review");
   const [seasonFilter, setSeasonFilter] = useState("all");
   const [employeeFilter, setEmployeeFilter] = useState("all");
@@ -91,6 +92,20 @@ export default function OwnerDashboard() {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 350);
     return () => window.clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => {
+    if (!selectedComparisonJobId) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedComparisonJobId(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [selectedComparisonJobId]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -563,6 +578,9 @@ export default function OwnerDashboard() {
   const waitingRetryCount = filteredJobs.filter((job) =>
     ["uploaded", "failed"].includes(job.status)
   ).length;
+  const comparisonJob = selectedComparisonJobId
+    ? jobs.find((job) => job.id === selectedComparisonJobId) ?? null
+    : null;
 
   return (
     <main className="owner-page">
@@ -832,6 +850,16 @@ export default function OwnerDashboard() {
                 )}
 
                 <div className="owner-card-footer">
+                  {isOwner && job.original_url && job.finished_url && (
+                    <button
+                      type="button"
+                      className="owner-button owner-button-secondary owner-compare-trigger"
+                      onClick={() => setSelectedComparisonJobId(job.id)}
+                      aria-haspopup="dialog"
+                    >
+                      Compare full screen
+                    </button>
+                  )}
                   <div className="owner-downloads">
                     {job.finished_download_url && (
                       <a className="owner-text-link" href={job.finished_download_url}>Download edited image</a>
@@ -907,6 +935,38 @@ export default function OwnerDashboard() {
           </div>
         )}
       </section>
+
+      {isOwner && comparisonJob?.original_url && comparisonJob.finished_url && (
+        <div
+          className="owner-compare-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedComparisonJobId(null);
+          }}
+        >
+          <section className="owner-compare-dialog" role="dialog" aria-modal="true" aria-labelledby="owner-compare-title">
+            <div className="owner-compare-header">
+              <div>
+                <p className="owner-compare-eyebrow">FULL-SCREEN PHOTO COMPARISON</p>
+                <h2 id="owner-compare-title">{comparisonJob.original_filename}</h2>
+                <p>Inspect the coat, face, markings, and fine fur detail in both images.</p>
+              </div>
+              <button type="button" className="owner-button owner-button-secondary" onClick={() => setSelectedComparisonJobId(null)}>
+                Close comparison
+              </button>
+            </div>
+            <div className="owner-compare-images">
+              <div className="owner-compare-image-panel">
+                <div className="owner-compare-image-label">ORIGINAL</div>
+                <img src={comparisonJob.original_url} alt={`Original ${comparisonJob.original_filename}`} loading="eager" decoding="async" />
+              </div>
+              <div className="owner-compare-image-panel">
+                <div className="owner-compare-image-label">AI EDIT</div>
+                <img src={comparisonJob.finished_url} alt={`AI edited ${comparisonJob.original_filename}`} loading="eager" decoding="async" />
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       <p className="owner-footnote">Image links are reused during status checks and refreshed only when a new edit is ready or you manually refresh. Approving a photo moves it into Facebook-ready storage; nothing is posted to Facebook.</p>
     </main>
