@@ -69,6 +69,7 @@ export async function GET(request: Request) {
   }
 
   if (paged) query = query.range(offset, offset + limit - 1);
+  else if (metadataOnly && !ids.length) query = query.limit(10);
 
   const { data: jobs, error, count } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
