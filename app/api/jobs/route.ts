@@ -36,7 +36,7 @@ export async function GET(request: Request) {
   const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
 
   const columns = metadataOnly
-    ? "id,status,review_reason,processed_at,finished_path,created_at"
+    ? "id,status,review_reason,processed_at,finished_path,created_at,original_filename,season,style"
     : "id,created_by,original_filename,original_path,finished_path,status,season,style,review_reason,created_at,processed_at";
 
   let query = admin
@@ -65,7 +65,12 @@ export async function GET(request: Request) {
       query = query.gte("created_at", `${uploadDate}T00:00:00.000Z`)
         .lt("created_at", nextDate.toISOString());
     }
-    if (search) query = query.ilike("original_filename", `%${search.replace(/[%_]/g, "")}%`);
+    if (search) {
+      const safeSearch = search.replace(/[%_,()]/g, "").trim();
+      if (safeSearch) {
+        query = query.or(`original_filename.ilike.%${safeSearch}%,review_reason.ilike.%${safeSearch}%`);
+      }
+    }
   }
 
   if (paged) query = query.range(offset, offset + limit - 1);
