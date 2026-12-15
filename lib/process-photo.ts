@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createOpenAIClient } from "@/lib/openai";
 import { editPrompt } from "@/lib/prompts";
 import { toFile } from "openai";
+import { createPhotoThumbnail, editedThumbnailPath } from "@/lib/image-thumbnails";
 
 function parseJson(text: string): any {
   const cleaned = text.replace(/```json|```/g, "").trim();
@@ -156,9 +157,9 @@ export const processPhoto = inngest.createFunction(
       if (error) throw error;
     });
 
-    // The generated PNG is saved to Supabase Storage inside the step.
-    // Only its short storage path is returned to Inngest, never the image bytes.
-    const editedPath = await step.run("edit-single-photo-save-output", async () => {
+    // Edit, compare and save while the generated image is still in memory.
+    // Only the small status result is returned to Inngest; image bytes never become step output.
+    const output = await step.run("edit-quality-check-and-save-photo", async () => {
       const openai = createOpenAIClient();
 
       const ext =
@@ -190,142 +191,102 @@ export const processPhoto = inngest.createFunction(
         throw new Error("Image API returned no image.");
       }
 
-      const generatedBuffer = Buffer.from(b64, "base64");
-      const path = `processing/${job.created_by}/${jobId}/edited.png`;
+      const editedBuffer = Buffer.from(b64, "base64");
+      const editedBase64 = b64;
+
+      const { error: qualityStatusError } = await admin
+        .from("photo_jobs")
+        .update({ status: "quality_check" })
+        .eq("id", jobId);
+      if (qualityStatusError) throw qualityStatusError;
+
+      const qualityResponse = await openai.responses.create({
+        model: process.env.OPENAI_VISION_MODEL || "gpt-5.5",
+        input: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "input_text",
+                text:
+                  "Compare these two images. The first is the original grooming photo and the second is the edited portrait. The intended subject is the prominent foreground dog in the original. If a second dog is only partially visible in the original background, do not treat that background dog as the intended subject. Assess whether the foreground dog's identity is preserved in the edited portrait, including coat color, markings, face, ears, proportions, and pose. Confirm that the final edited portrait contains only the intended foreground dog; any incidental background dog should be absent. Be conservative about preserving the foreground dog's identity. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), reason (string).",
+              },
+              {
+                type: "input_image",
+                detail: "auto",
+                image_url: `data:${original.mime};base64,${original.base64}`,
+              },
+              {
+                type: "input_image",
+                detail: "auto",
+                image_url: `data:image/png;base64,${editedBase64}`,
+              },
+            ],
+          },
+        ],
+      });
+
+      const quality = parseJson(qualityResponse.output_text);
+      const needsReview =
+        quality.identity_preserved !== true ||
+        quality.one_dog !== true;
+      const outputPath = needsReview
+        ? `needs-review/${job.created_by}/${jobId}/edited.png`
+        : `facebook-ready/${job.created_by}/${jobId}/edited.png`;
+
       const { error: uploadError } = await admin.storage
         .from("salon-photos")
-        .upload(path, generatedBuffer, {
+        .upload(outputPath, editedBuffer, {
           contentType: "image/png",
+          cacheControl: "3600",
           upsert: true,
         });
 
       if (uploadError) {
-        throw new Error(`Could not temporarily save the edited image: ${uploadError.message}`);
+        throw new Error(`Could not save the edited image: ${uploadError.message}`);
       }
 
-      return path;
-    });
-
-    const { data: editedData, error: editedDownloadError } = await admin.storage
-      .from("salon-photos")
-      .download(editedPath);
-
-    if (editedDownloadError || !editedData) {
-      throw new Error(`Could not reload the edited image: ${editedDownloadError?.message || "No file returned"}`);
-    }
-
-    const editedBuffer = Buffer.from(await editedData.arrayBuffer());
-    const editedBase64 = editedBuffer.toString("base64");
-
-    await step.run("mark-quality-check", async () => {
-      const { error } = await admin
-        .from("photo_jobs")
-        .update({ status: "quality_check" })
-        .eq("id", jobId);
-
-      if (error) throw error;
-    });
-
-    const quality = await step.run(
-      "compare-original-and-edited",
-      async () => {
-        const openai = createOpenAIClient();
-
-        const response = await openai.responses.create({
-          model: process.env.OPENAI_VISION_MODEL || "gpt-5.5",
-          input: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "input_text",
-                  text:
-                    "Compare these two images. The first is the original grooming photo and the second is the edited portrait. The intended subject is the prominent foreground dog in the original. If a second dog is only partially visible in the original background, do not treat that background dog as the intended subject. Assess whether the foreground dog's identity is preserved in the edited portrait, including coat color, markings, face, ears, proportions, and pose. Confirm that the final edited portrait contains only the intended foreground dog; any incidental background dog should be absent. Be conservative about preserving the foreground dog's identity. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), reason (string).",
-                },
-                {
-                  type: "input_image",
-                  detail: "auto",
-                  image_url: `data:${original.mime};base64,${original.base64}`,
-                },
-                {
-                  type: "input_image",
-                  detail: "auto",
-                  image_url: `data:image/png;base64,${editedBase64}`,
-                },
-              ],
-            },
-          ],
-        });
-
-        return parseJson(response.output_text);
-      }
-    );
-
-    if (
-      quality.identity_preserved !== true ||
-      quality.one_dog !== true
-    ) {
-      await step.run("save-review-output", async () => {
-        const reviewPath =
-          `needs-review/${job.created_by}/${jobId}/edited.png`;
-
-        const { error: uploadError } = await admin.storage
+      // Thumbnail generation is a convenience for the gallery; it must never block a finished edit.
+      try {
+        const thumbnail = await createPhotoThumbnail(editedBuffer);
+        const thumbnailPath = editedThumbnailPath(job.created_by, jobId);
+        const { error: thumbnailError } = await admin.storage
           .from("salon-photos")
-          .upload(reviewPath, editedBuffer, {
-            contentType: "image/png",
+          .upload(thumbnailPath, thumbnail, {
+            contentType: "image/webp",
+            cacheControl: "3600",
             upsert: true,
           });
-
-        if (uploadError) throw uploadError;
-
-        const { error: updateError } = await admin
-          .from("photo_jobs")
-          .update({
-            status: "needs_review",
-            finished_path: reviewPath,
-            review_reason: String(
-              quality.reason ||
-                "Automated identity check was uncertain."
-            ),
-          })
-          .eq("id", jobId);
-
-        if (updateError) throw updateError;
-      });
-
-      return {
-        status: "needs_review",
-        reason: quality.reason,
-      };
-    }
-
-    await step.run("save-finished-photo", async () => {
-      const finishedPath =
-        `facebook-ready/${job.created_by}/${jobId}/edited.png`;
-
-      const { error } = await admin.storage
-        .from("salon-photos")
-        .upload(finishedPath, editedBuffer, {
-          contentType: "image/png",
-          upsert: true,
-        });
-
-      if (error) throw error;
+        if (thumbnailError) {
+          console.error("Edited thumbnail upload failed:", thumbnailError.message);
+        }
+      } catch (thumbnailError) {
+        console.error("Edited thumbnail generation failed:", thumbnailError);
+      }
 
       const { error: updateError } = await admin
         .from("photo_jobs")
         .update({
-          status: "finished",
-          finished_path: finishedPath,
-          processed_at: new Date().toISOString(),
+          status: needsReview ? "needs_review" : "finished",
+          finished_path: outputPath,
+          review_reason: needsReview
+            ? String(quality.reason || "Automated identity check was uncertain.")
+            : null,
+          ...(needsReview ? {} : { processed_at: new Date().toISOString() }),
         })
         .eq("id", jobId);
 
       if (updateError) throw updateError;
+
+      return {
+        status: needsReview ? "needs_review" : "finished",
+        reason: needsReview ? String(quality.reason || "Automated identity check was uncertain.") : null,
+      };
     });
 
     return {
-      status: "finished",
+      status: output.status,
+      reason: output.reason,
       jobId,
     };
     } catch (error) {
