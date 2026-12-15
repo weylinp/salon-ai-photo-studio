@@ -279,6 +279,15 @@ export default function OwnerDashboard() {
       }
 
       const jobMetaById = new Map(jobMetadata.map((item) => [item.id, item]));
+      const removedFromFilteredPage = statusFilter !== "all" && jobMetadata.some((meta) => {
+        const old = jobs.find((job) => job.id === meta.id);
+        return old?.status === statusFilter && meta.status !== statusFilter;
+      });
+      if (removedFromFilteredPage) {
+        await refresh();
+        return;
+      }
+
       const refreshJobIds = [...new Set([
         ...jobMetadata
           .filter((item) => item.finished_path && !jobs.find((job) => job.id === item.id)?.finished_url)
@@ -375,7 +384,17 @@ export default function OwnerDashboard() {
     [teamAccounts]
   );
 
-  const filteredJobs = jobs;
+  const filteredJobs = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return jobs.filter((job) => {
+      if (statusFilter !== "all" && job.status !== statusFilter) return false;
+      if (seasonFilter !== "all" && job.season !== seasonFilter) return false;
+      if (employeeFilter !== "all" && job.created_by !== employeeFilter) return false;
+      if (dateFilter && job.created_at.slice(0, 10) !== dateFilter) return false;
+      if (term && !`${job.original_filename} ${job.review_reason ?? ""}`.toLowerCase().includes(term)) return false;
+      return true;
+    });
+  }, [jobs, statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
 
   function toggleSelectedJob(jobId: string) {
     setSelectedJobIds((current) => {
@@ -536,12 +555,12 @@ export default function OwnerDashboard() {
     );
   }
 
-  const reviewCount = jobs.filter((job) => job.status === "needs_review").length;
-  const finishedCount = jobs.filter((job) => job.status === "finished").length;
-  const processingCount = jobs.filter((job) =>
+  const reviewCount = filteredJobs.filter((job) => job.status === "needs_review").length;
+  const finishedCount = filteredJobs.filter((job) => job.status === "finished").length;
+  const processingCount = filteredJobs.filter((job) =>
     ["prechecking", "processing", "quality_check"].includes(job.status)
   ).length;
-  const waitingRetryCount = jobs.filter((job) =>
+  const waitingRetryCount = filteredJobs.filter((job) =>
     ["uploaded", "failed"].includes(job.status)
   ).length;
 
