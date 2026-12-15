@@ -22,42 +22,82 @@ async function getContext() {
   return { user, profile, admin };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const context = await getContext();
   if ("error" in context) return context.error;
 
   const { user, profile, admin } = context;
+  const url = new URL(request.url);
+  const metadataOnly = url.searchParams.get("metadataOnly") === "1";
+  const paged = url.searchParams.get("paged") === "1";
+  const ids = (url.searchParams.get("ids") || "").split(",").filter(Boolean);
+
+  const limit = Math.max(1, Math.min(25, Number(url.searchParams.get("limit") || 25)));
+  const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+
+  const columns = metadataOnly
+    ? "id,status,review_reason,processed_at,finished_path,created_at"
+    : "id,created_by,original_filename,original_path,finished_path,status,season,style,review_reason,created_at,processed_at";
+
   let query = admin
     .from("photo_jobs")
-    .select("id,created_by,original_filename,original_path,finished_path,status,season,style,review_reason,created_at,processed_at")
-    .order("created_at", { ascending: false })
-    .limit(100);
+    .select(columns, paged ? { count: "exact" } : undefined)
+    .order("created_at", { ascending: false });
 
   if (profile.role !== "owner") query = query.eq("created_by", user.id);
+  if (ids.length) query = query.in("id", ids);
 
-  const { data: jobs, error } = await query;
+  const status = url.searchParams.get("status");
+  const season = url.searchParams.get("season");
+  const employeeId = url.searchParams.get("employeeId");
+  const uploadDate = url.searchParams.get("date");
+  const search = (url.searchParams.get("search") || "").trim().slice(0, 100);
+
+  if (!metadataOnly) {
+    if (status && status !== "all") query = query.eq("status", status);
+    if (season && season !== "all") query = query.eq("season", season);
+    if (employeeId && employeeId !== "all" && profile.role === "owner") {
+      query = query.eq("created_by", employeeId);
+    }
+    if (uploadDate && /^\d{4}-\d{2}-\d{2}$/.test(uploadDate)) {
+      const nextDate = new Date(`${uploadDate}T00:00:00Z`);
+      nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+      query = query.gte("created_at", `${uploadDate}T00:00:00.000Z`)
+        .lt("created_at", nextDate.toISOString());
+    }
+    if (search) query = query.ilike("original_filename", `%${search.replace(/[%_]/g, "")}%`);
+  }
+
+  if (paged) query = query.range(offset, offset + limit - 1);
+
+  const { data: jobs, error, count } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const ids = [...new Set((jobs ?? []).map((job) => job.created_by))];
-  const { data: employees } = ids.length
-    ? await admin.from("employee_profiles").select("user_id,display_name").in("user_id", ids)
+  if (metadataOnly) {
+    return NextResponse.json(jobs ?? []);
+  }
+
+  const idsForEmployees = [...new Set((jobs ?? []).map((job: any) => job.created_by))];
+  const { data: employees } = idsForEmployees.length
+    ? await admin.from("employee_profiles").select("user_id,display_name").in("user_id", idsForEmployees)
     : { data: [] as { user_id: string; display_name: string }[] };
 
   const employeeNames = new Map((employees ?? []).map((employee) => [employee.user_id, employee.display_name]));
 
-  const enriched = await Promise.all((jobs ?? []).map(async (job) => {
+  const enriched = await Promise.all((jobs ?? []).map(async (job: any) => {
     const [originalResult, finishedResult, downloadResult] = await Promise.all([
-      admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 10),
+      admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 60),
       job.finished_path
-        ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 10)
+        ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 60)
         : Promise.resolve({ data: null, error: null }),
       job.finished_path
-        ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 10, { download: "edited.png" })
+        ? admin.storage.from("salon-photos").createSignedUrl(job.finished_path, 60 * 60, { download: "edited.png" })
         : Promise.resolve({ data: null, error: null }),
     ]);
 
     return {
       id: job.id,
+      created_by: job.created_by,
       original_filename: job.original_filename,
       status: job.status,
       season: job.season,
@@ -65,12 +105,22 @@ export async function GET() {
       review_reason: job.review_reason,
       created_at: job.created_at,
       processed_at: job.processed_at,
+      finished_path: job.finished_path,
       employee_name: employeeNames.get(job.created_by) ?? "Unknown employee",
       original_url: originalResult.data?.signedUrl ?? null,
       finished_url: finishedResult.data?.signedUrl ?? null,
       finished_download_url: downloadResult.data?.signedUrl ?? null,
     };
   }));
+
+  if (paged) {
+    return NextResponse.json({
+      jobs: enriched,
+      totalCount: count ?? enriched.length,
+      offset,
+      limit,
+    });
+  }
 
   return NextResponse.json(enriched);
 }
