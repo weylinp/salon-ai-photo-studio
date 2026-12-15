@@ -10,15 +10,19 @@ async function createOrGetThumbnailUrl(
   thumbnailPath: string
 ): Promise<string | null> {
   const bucket = admin.storage.from("salon-photos");
+  const sourceFallback = async () => {
+    const { data } = await bucket.createSignedUrl(sourcePath, 60 * 60);
+    return data?.signedUrl ?? null;
+  };
 
-  // Reuse a stored preview when it already exists; old photos are converted once on demand.
+  // Reuse stored previews; legacy photos are converted once on demand.
   const { data: existing } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
   if (existing?.signedUrl) return existing.signedUrl;
 
   const { data: source, error: downloadError } = await bucket.download(sourcePath);
   if (downloadError || !source) {
     console.error("Could not load source for thumbnail:", sourcePath, downloadError?.message);
-    return null;
+    return sourceFallback();
   }
 
   try {
@@ -30,14 +34,14 @@ async function createOrGetThumbnailUrl(
     });
     if (uploadError) {
       console.error("Could not save photo thumbnail:", thumbnailPath, uploadError.message);
-      return null;
+      return sourceFallback();
     }
 
     const { data: signed } = await bucket.createSignedUrl(thumbnailPath, 60 * 60);
-    return signed?.signedUrl ?? null;
+    return signed?.signedUrl ?? sourceFallback();
   } catch (error) {
     console.error("Photo thumbnail generation failed:", thumbnailPath, error);
-    return null;
+    return sourceFallback();
   }
 }
 
