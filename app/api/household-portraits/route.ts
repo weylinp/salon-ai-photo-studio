@@ -68,7 +68,7 @@ export async function GET(request: Request) {
     const download = portrait.finished_path
       ? await admin.storage.from("salon-photos").createSignedUrl(
           portrait.finished_path, 60 * 60,
-          { download: `${portrait.household_label || "household"}-portrait.png`
+          { download: `${portrait.household_label || "household"}-portrait.png` }
         )
       : { data: null };
 
