@@ -17,6 +17,7 @@ type Job = {
   original_url: string | null;
   finished_url: string | null;
   finished_download_url: string | null;
+  image_urls_expires_at: string;
 };
 
 type TeamAccount = {
@@ -40,6 +41,7 @@ type HouseholdPortrait = {
   finished_path: string | null;
   finished_url: string | null;
   finished_download_url: string | null;
+  image_urls_expires_at: string;
 };
 
 const PAGE_SIZE = 25;
@@ -141,14 +143,49 @@ export default function OwnerDashboard() {
       if (!response.ok) throw new Error(body.error || "Could not load photos.");
 
       setAccessDenied(false);
-      setJobs(body.jobs as Job[]);
+      setJobs((current) => {
+        const byId = new Map(current.map((job) => [job.id, job]));
+        return (body.jobs as Job[]).map((fresh) => {
+          const old = byId.get(fresh.id);
+          const reusable =
+            Boolean(old?.image_urls_expires_at) &&
+            Date.parse(old!.image_urls_expires_at) > Date.now() + 60_000;
+          const sameEdit =
+            reusable &&
+            old?.finished_path === fresh.finished_path &&
+            old?.processed_at === fresh.processed_at;
+
+          return {
+            ...fresh,
+            original_url: reusable ? old!.original_url : fresh.original_url,
+            finished_url: sameEdit ? old!.finished_url : fresh.finished_url,
+            finished_download_url: sameEdit ? old!.finished_download_url : fresh.finished_download_url,
+            image_urls_expires_at: reusable ? old!.image_urls_expires_at : fresh.image_urls_expires_at,
+          };
+        });
+      });
       setTotalJobs(Number(body.totalCount) || 0);
       setNextOffset((body.jobs as Job[]).length);
 
       const householdResponse = await fetch("/api/household-portraits", { cache: "no-store" });
       const householdBody = await householdResponse.json();
       if (householdResponse.ok) {
-        setHouseholdPortraits(householdBody as HouseholdPortrait[]);
+        setHouseholdPortraits((current) => {
+          const byId = new Map(current.map((portrait) => [portrait.id, portrait]));
+          return (householdBody as HouseholdPortrait[]).map((fresh) => {
+            const old = byId.get(fresh.id);
+            const reusable =
+              Boolean(old?.image_urls_expires_at) &&
+              Date.parse(old!.image_urls_expires_at) > Date.now() + 60_000;
+            const sameImage = reusable && old?.finished_path === fresh.finished_path;
+            return {
+              ...fresh,
+              finished_url: sameImage ? old!.finished_url : fresh.finished_url,
+              finished_download_url: sameImage ? old!.finished_download_url : fresh.finished_download_url,
+              image_urls_expires_at: reusable ? old!.image_urls_expires_at : fresh.image_urls_expires_at,
+            };
+          });
+        });
         setHouseholdSetupError("");
       } else {
         setHouseholdSetupError(householdBody.error || "Could not load household portraits.");
@@ -195,7 +232,8 @@ export default function OwnerDashboard() {
   }, [loadingMore, nextOffset, totalJobs, statusFilter, seasonFilter, employeeFilter, dateFilter, debouncedSearch]);
 
   const pollStatuses = useCallback(async () => {
-    const jobIds = jobs.map((job) => job.id);
+    const firstPageJobs = jobs.slice(0, PAGE_SIZE);
+    const jobIds = firstPageJobs.map((job) => job.id);
     const portraitIds = householdPortraits.map((portrait) => portrait.id);
 
     try {
@@ -214,11 +252,18 @@ export default function OwnerDashboard() {
       if (portraitMetaResponse.ok) portraitMetadata = await portraitMetaResponse.json();
 
       const recentJobs = recentResponse.ok ? await recentResponse.json() : [];
-      const knownJobIds = new Set(jobIds);
-      const hasNewMatchingJobs = recentJobs.some((item: any) =>
-        !knownJobIds.has(item.id) &&
-        (statusFilter === "all" || item.status === statusFilter)
-      );
+      const knownJobIds = new Set(jobs.map((job) => job.id));
+      const normalizedSearch = debouncedSearch.trim().toLowerCase();
+      const hasNewMatchingJobs = recentJobs.some((item: any) => {
+        if (knownJobIds.has(item.id)) return false;
+        if (statusFilter !== "all" && item.status !== statusFilter) return false;
+        if (seasonFilter !== "all" && item.season !== seasonFilter) return false;
+        if (employeeFilter !== "all" && item.created_by !== employeeFilter) return false;
+        if (dateFilter && item.created_at?.slice(0, 10) !== dateFilter) return false;
+        if (normalizedSearch &&
+          !`${item.original_filename || ""} ${item.review_reason || ""}`.toLowerCase().includes(normalizedSearch)) return false;
+        return true;
+      });
 
       const knownPortraitIds = new Set(portraitIds);
       const hasNewPortraits = portraitMetadata.some((item) => !knownPortraitIds.has(item.id));
@@ -230,9 +275,14 @@ export default function OwnerDashboard() {
       }
 
       const jobMetaById = new Map(jobMetadata.map((item) => [item.id, item]));
-      const newlyFinishedJobIds = jobMetadata
-        .filter((item) => item.finished_path && !jobs.find((job) => job.id === item.id)?.finished_url)
-        .map((item) => item.id);
+      const refreshJobIds = [...new Set([
+        ...jobMetadata
+          .filter((item) => item.finished_path && !jobs.find((job) => job.id === item.id)?.finished_url)
+          .map((item) => item.id),
+        ...firstPageJobs
+          .filter((job) => Date.parse(job.image_urls_expires_at || "1970-01-01") <= Date.now() + 60_000)
+          .map((job) => job.id),
+      ])];
 
       setJobs((current) => current.map((job) => {
         const meta = jobMetaById.get(job.id);
@@ -245,8 +295,8 @@ export default function OwnerDashboard() {
         } : job;
       }));
 
-      if (newlyFinishedJobIds.length) {
-        const imageResponse = await fetch(`/api/jobs?ids=${newlyFinishedJobIds.join(",")}`, { cache: "no-store" });
+      if (refreshJobIds.length) {
+        const imageResponse = await fetch(`/api/jobs?ids=${refreshJobIds.join(",")}`, { cache: "no-store" });
         if (imageResponse.ok) {
           const imageJobs = await imageResponse.json();
           const imageById = new Map(imageJobs.map((job: Job) => [job.id, job]));
@@ -258,9 +308,14 @@ export default function OwnerDashboard() {
       }
 
       const portraitMetaById = new Map(portraitMetadata.map((item) => [item.id, item]));
-      const newlyFinishedPortraitIds = portraitMetadata
-        .filter((item) => item.finished_path && !householdPortraits.find((portrait) => portrait.id === item.id)?.finished_url)
-        .map((item) => item.id);
+      const refreshPortraitIds = [...new Set([
+        ...portraitMetadata
+          .filter((item) => item.finished_path && !householdPortraits.find((portrait) => portrait.id === item.id)?.finished_url)
+          .map((item) => item.id),
+        ...householdPortraits
+          .filter((portrait) => Date.parse(portrait.image_urls_expires_at || "1970-01-01") <= Date.now() + 60_000)
+          .map((portrait) => portrait.id),
+      ])];
 
       setHouseholdPortraits((current) => current.map((portrait) => {
         const meta = portraitMetaById.get(portrait.id);
@@ -272,8 +327,8 @@ export default function OwnerDashboard() {
         } : portrait;
       }));
 
-      if (newlyFinishedPortraitIds.length) {
-        const imageResponse = await fetch(`/api/household-portraits?ids=${newlyFinishedPortraitIds.join(",")}`, { cache: "no-store" });
+      if (refreshPortraitIds.length) {
+        const imageResponse = await fetch(`/api/household-portraits?ids=${refreshPortraitIds.join(",")}`, { cache: "no-store" });
         if (imageResponse.ok) {
           const imagePortraits = await imageResponse.json();
           const imageById = new Map(imagePortraits.map((portrait: HouseholdPortrait) => [portrait.id, portrait]));
@@ -286,7 +341,7 @@ export default function OwnerDashboard() {
     } catch (err) {
       console.error("Dashboard status refresh failed:", err);
     }
-  }, [jobs, householdPortraits, statusFilter, refresh]);
+  }, [jobs, householdPortraits, statusFilter, seasonFilter, employeeFilter, dateFilter, debouncedSearch, refresh]);
 
   useEffect(() => {
     void refresh();
