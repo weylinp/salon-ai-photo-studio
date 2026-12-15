@@ -58,7 +58,7 @@ export default function Home() {
       setProfile(await p.json());
     }
 
-    const r = await fetch("/api/jobs");
+    const r = await fetch("/api/jobs?metadataOnly=1", { cache: "no-store" });
 
     if (r.ok) {
       setJobs(await r.json());
@@ -84,10 +84,10 @@ export default function Home() {
     });
 
     const timer = window.setInterval(() => {
-      if (active) {
+      if (active && document.visibilityState === "visible") {
         void refresh();
       }
-    }, 8000);
+    }, 30000);
 
     return () => {
       active = false;
