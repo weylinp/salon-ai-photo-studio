@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Job = {
   id: string;
+  created_by: string;
   original_filename: string;
+  finished_path: string | null;
   status: string;
   season: string;
   style: string;
@@ -18,6 +20,7 @@ type Job = {
 };
 
 type TeamAccount = {
+  user_id: string;
   email: string;
   display_name: string | null;
   role: string | null;
@@ -34,9 +37,12 @@ type HouseholdPortrait = {
   status: string;
   review_reason: string | null;
   created_at: string;
+  finished_path: string | null;
   finished_url: string | null;
   finished_download_url: string | null;
 };
+
+const PAGE_SIZE = 25;
 
 const STATUS_OPTIONS = [
   "uploaded",
@@ -51,6 +57,9 @@ const STATUS_OPTIONS = [
 
 export default function OwnerDashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [totalJobs, setTotalJobs] = useState(0);
+  const [nextOffset, setNextOffset] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [teamAccounts, setTeamAccounts] = useState<TeamAccount[]>([]);
   const [teamAccountsError, setTeamAccountsError] = useState("");
   const [isOwner, setIsOwner] = useState(false);
@@ -83,6 +92,7 @@ export default function OwnerDashboard() {
       if (!profileResponse.ok) {
         setAccessDenied(true);
         setJobs([]);
+        setTotalJobs(0);
         return;
       }
 
@@ -90,6 +100,7 @@ export default function OwnerDashboard() {
       if (!["owner", "employee"].includes(profile.role)) {
         setAccessDenied(true);
         setJobs([]);
+        setTotalJobs(0);
         return;
       }
       setIsOwner(profile.role === "owner");
@@ -108,12 +119,25 @@ export default function OwnerDashboard() {
         setTeamAccountsError("");
       }
 
-      const response = await fetch("/api/jobs", { cache: "no-store" });
+      const params = new URLSearchParams({
+        paged: "1",
+        limit: String(PAGE_SIZE),
+        offset: "0",
+        status: statusFilter,
+        season: seasonFilter,
+      });
+      if (employeeFilter !== "all") params.set("employeeId", employeeFilter);
+      if (dateFilter) params.set("date", dateFilter);
+      if (search.trim()) params.set("search", search.trim());
+
+      const response = await fetch(`/api/jobs?${params.toString()}`, { cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not load photos.");
 
       setAccessDenied(false);
-      setJobs(body as Job[]);
+      setJobs(body.jobs as Job[]);
+      setTotalJobs(Number(body.totalCount) || 0);
+      setNextOffset((body.jobs as Job[]).length);
 
       const householdResponse = await fetch("/api/household-portraits", { cache: "no-store" });
       const householdBody = await householdResponse.json();
@@ -128,30 +152,161 @@ export default function OwnerDashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || nextOffset >= totalJobs) return;
+    setLoadingMore(true);
+    setError("");
+
+    try {
+      const params = new URLSearchParams({
+        paged: "1",
+        limit: String(PAGE_SIZE),
+        offset: String(nextOffset),
+        status: statusFilter,
+        season: seasonFilter,
+      });
+      if (employeeFilter !== "all") params.set("employeeId", employeeFilter);
+      if (dateFilter) params.set("date", dateFilter);
+      if (search.trim()) params.set("search", search.trim());
+
+      const response = await fetch(`/api/jobs?${params.toString()}`, { cache: "no-store" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not load more photos.");
+
+      setJobs((current) => {
+        const existing = new Set(current.map((job) => job.id));
+        return [...current, ...(body.jobs as Job[]).filter((job: Job) => !existing.has(job.id))];
+      });
+      setNextOffset((current) => current + (body.jobs as Job[]).length);
+      setTotalJobs(Number(body.totalCount) || totalJobs);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load more photos.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, nextOffset, totalJobs, statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
+
+  const pollStatuses = useCallback(async () => {
+    const jobIds = jobs.map((job) => job.id);
+    const portraitIds = householdPortraits.map((portrait) => portrait.id);
+
+    try {
+      const [jobMetaResponse, portraitMetaResponse, recentResponse] = await Promise.all([
+        jobIds.length
+          ? fetch(`/api/jobs?metadataOnly=1&ids=${jobIds.join(",")}`, { cache: "no-store" })
+          : Promise.resolve(null),
+        fetch("/api/household-portraits?metadataOnly=1", { cache: "no-store" }),
+        fetch("/api/jobs?metadataOnly=1", { cache: "no-store" }),
+      ]);
+
+      let jobMetadata: any[] = [];
+      if (jobMetaResponse?.ok) jobMetadata = await jobMetaResponse.json();
+
+      let portraitMetadata: any[] = [];
+      if (portraitMetaResponse.ok) portraitMetadata = await portraitMetaResponse.json();
+
+      const knownJobIds = new Set(jobIds);
+      const hasNewMatchingJobs = (await recentResponse.json()).some((item: any) =>
+        !knownJobIds.has(item.id) &&
+        (statusFilter === "all" || item.status === statusFilter)
+      );
+
+      if (hasNewMatchingJobs) {
+        // A new upload arrived; refresh the first page and its image links once.
+        await refresh();
+        return;
+      }
+
+      const jobMetaById = new Map(jobMetadata.map((item) => [item.id, item]));
+      const newlyFinishedJobIds = jobMetadata
+        .filter((item) => item.finished_path && !jobs.find((job) => job.id === item.id)?.finished_url)
+        .map((item) => item.id);
+
+      setJobs((current) => current.map((job) => {
+        const meta = jobMetaById.get(job.id);
+        return meta ? {
+          ...job,
+          status: meta.status,
+          review_reason: meta.review_reason,
+          processed_at: meta.processed_at,
+          finished_path: meta.finished_path,
+        } : job;
+      }));
+
+      if (newlyFinishedJobIds.length) {
+        const imageResponse = await fetch(`/api/jobs?ids=${newlyFinishedJobIds.join(",")}`, { cache: "no-store" });
+        if (imageResponse.ok) {
+          const imageJobs = await imageResponse.json();
+          const imageById = new Map(imageJobs.map((job: Job) => [job.id, job]));
+          setJobs((current) => current.map((job) => {
+            const fresh = imageById.get(job.id);
+            return fresh ? { ...job, ...fresh } : job;
+          }));
+        }
+      }
+
+      const portraitMetaById = new Map(portraitMetadata.map((item) => [item.id, item]));
+      const newlyFinishedPortraitIds = portraitMetadata
+        .filter((item) => item.finished_path && !householdPortraits.find((portrait) => portrait.id === item.id)?.finished_url)
+        .map((item) => item.id);
+
+      setHouseholdPortraits((current) => current.map((portrait) => {
+        const meta = portraitMetaById.get(portrait.id);
+        return meta ? {
+          ...portrait,
+          status: meta.status,
+          review_reason: meta.review_reason,
+          finished_path: meta.finished_path,
+        } : portrait;
+      }));
+
+      if (newlyFinishedPortraitIds.length) {
+        const imageResponse = await fetch(`/api/household-portraits?ids=${newlyFinishedPortraitIds.join(",")}`, { cache: "no-store" });
+        if (imageResponse.ok) {
+          const imagePortraits = await imageResponse.json();
+          const imageById = new Map(imagePortraits.map((portrait: HouseholdPortrait) => [portrait.id, portrait]));
+          setHouseholdPortraits((current) => current.map((portrait) => {
+            const fresh = imageById.get(portrait.id);
+            return fresh ? { ...portrait, ...fresh } : portrait;
+          }));
+        }
+      }
+    } catch (err) {
+      console.error("Dashboard status refresh failed:", err);
+    }
+  }, [jobs, householdPortraits, statusFilter, refresh]);
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 30000);
-    return () => window.clearInterval(timer);
   }, [refresh]);
 
+  const activeWork = jobs.some((job) =>
+    ["uploaded", "prechecking", "processing", "quality_check"].includes(job.status)
+  ) || householdPortraits.some((portrait) => ["queued", "processing"].includes(portrait.status));
+
+  useEffect(() => {
+    const interval = activeWork ? 15000 : 60000;
+    const tick = () => {
+      if (document.visibilityState === "visible") void pollStatuses();
+    };
+    const timer = window.setInterval(tick, interval);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [pollStatuses, activeWork]);
+
   const employees = useMemo(
-    () => [...new Set(jobs.map((job) => job.employee_name))].sort(),
-    [jobs]
+    () => teamAccounts
+      .filter((account) => account.role === "employee")
+      .sort((a, b) => (a.display_name || a.email).localeCompare(b.display_name || b.email)),
+    [teamAccounts]
   );
 
-  const filteredJobs = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return jobs.filter((job) => {
-      if (statusFilter !== "all" && job.status !== statusFilter) return false;
-      if (seasonFilter !== "all" && job.season !== seasonFilter) return false;
-      if (employeeFilter !== "all" && job.employee_name !== employeeFilter) return false;
-      if (dateFilter && job.created_at.slice(0, 10) !== dateFilter) return false;
-      if (term && !`${job.original_filename} ${job.employee_name} ${job.review_reason ?? ""}`.toLowerCase().includes(term)) return false;
-      return true;
-    });
-  }, [jobs, statusFilter, seasonFilter, employeeFilter, dateFilter, search]);
+  const filteredJobs = jobs;
 
   function toggleSelectedJob(jobId: string) {
     setSelectedJobIds((current) => {
@@ -338,10 +493,10 @@ export default function OwnerDashboard() {
       </div>
 
       <section className="owner-stats">
-        <div className="owner-stat"><span>Needs review</span><strong>{reviewCount}</strong></div>
-        <div className="owner-stat"><span>Finished</span><strong>{finishedCount}</strong></div>
-        <div className="owner-stat"><span>In progress</span><strong>{processingCount}</strong></div>
-        <div className="owner-stat"><span>Waiting to retry</span><strong>{waitingRetryCount}</strong></div>
+        <div className="owner-stat"><span>Needs review (page)</span><strong>{reviewCount}</strong></div>
+        <div className="owner-stat"><span>Finished (page)</span><strong>{finishedCount}</strong></div>
+        <div className="owner-stat"><span>In progress (page)</span><strong>{processingCount}</strong></div>
+        <div className="owner-stat"><span>Waiting to retry (page)</span><strong>{waitingRetryCount}</strong></div>
       </section>
 
       {notice && <p className="owner-notice">{notice}</p>}
@@ -455,7 +610,7 @@ export default function OwnerDashboard() {
                 </div>
                 {portrait.finished_url ? (
                   <a href={portrait.finished_url} target="_blank" rel="noreferrer">
-                    <img className="owner-household-image" src={portrait.finished_url} alt={`Household portrait for ${portrait.household_label}`} />
+                    <img loading="lazy" decoding="async" className="owner-household-image" src={portrait.finished_url} alt={`Household portrait for ${portrait.household_label}`} />
                   </a>
                 ) : (
                   <div className="owner-image-missing">The combined portrait is {portrait.status.replaceAll("_", " ")}.</div>
@@ -483,7 +638,7 @@ export default function OwnerDashboard() {
         <div className="owner-section-heading">
           <div>
             <h2>Photo gallery</h2>
-            <p>{filteredJobs.length} photo(s) match the selected filters.</p>
+            <p>Showing {filteredJobs.length} of {totalJobs} matching photo(s). Load more to view older uploads.</p>
           </div>
           <a className="owner-text-link" href="/">Upload more photos</a>
         </div>
@@ -514,7 +669,7 @@ export default function OwnerDashboard() {
               Employee
               <select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
                 <option value="all">All employees</option>
-                {employees.map((employee) => <option key={employee} value={employee}>{employee}</option>)}
+                {employees.map((employee) => <option key={employee.user_id} value={employee.user_id}>{employee.display_name || employee.email}</option>)}
               </select>
             </label>
           )}
@@ -560,7 +715,7 @@ export default function OwnerDashboard() {
                     <div className="owner-image-label">Original</div>
                     {job.original_url ? (
                       <a href={job.original_url} target="_blank" rel="noreferrer">
-                        <img src={job.original_url} alt={`Original ${job.original_filename}`} />
+                        <img loading="lazy" decoding="async" src={job.original_url} alt={`Original ${job.original_filename}`} />
                       </a>
                     ) : <div className="owner-image-missing">Original preview unavailable</div>}
                   </div>
@@ -568,7 +723,7 @@ export default function OwnerDashboard() {
                     <div className="owner-image-label">AI edit</div>
                     {job.finished_url ? (
                       <a href={job.finished_url} target="_blank" rel="noreferrer">
-                        <img src={job.finished_url} alt={`AI edited ${job.original_filename}`} />
+                        <img loading="lazy" decoding="async" src={job.finished_url} alt={`AI edited ${job.original_filename}`} />
                       </a>
                     ) : <div className="owner-image-missing">No edited image was saved for this job.</div>}
                   </div>
@@ -653,9 +808,17 @@ export default function OwnerDashboard() {
             ))}
           </div>
         )}
+        {nextOffset < totalJobs && (
+          <div className="owner-load-more">
+            <button className="owner-button owner-button-secondary" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? "Loading…" : `Load next ${PAGE_SIZE} photos`}
+            </button>
+            <span>{nextOffset} of {totalJobs} loaded</span>
+          </div>
+        )}
       </section>
 
-      <p className="owner-footnote">Signed image links expire after 10 minutes and refresh automatically. Approving a photo moves it into Facebook-ready storage; nothing is posted to Facebook.</p>
+      <p className="owner-footnote">Image links are reused during status checks and refreshed only when a new edit is ready or you manually refresh. Approving a photo moves it into Facebook-ready storage; nothing is posted to Facebook.</p>
     </main>
   );
 }
