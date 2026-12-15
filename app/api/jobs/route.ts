@@ -74,7 +74,7 @@ export async function GET(request: Request) {
   }
 
   if (paged) query = query.range(offset, offset + limit - 1);
-  else if (metadataOnly && !ids.length) query = query.limit(10);
+  else if (!ids.length) query = query.limit(metadataOnly ? 10 : 100);
 
   const { data: jobs, error, count } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -116,6 +116,7 @@ export async function GET(request: Request) {
       original_url: originalResult.data?.signedUrl ?? null,
       finished_url: finishedResult.data?.signedUrl ?? null,
       finished_download_url: downloadResult.data?.signedUrl ?? null,
+      image_urls_expires_at: new Date(Date.now() + 55 * 60 * 1000).toISOString(),
     };
   }));
 
