@@ -66,6 +66,8 @@ export default function OwnerDashboard() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [actingId, setActingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingPortraitId, setDeletingPortraitId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("needs_review");
   const [seasonFilter, setSeasonFilter] = useState("all");
   const [employeeFilter, setEmployeeFilter] = useState("all");
@@ -189,6 +191,61 @@ export default function OwnerDashboard() {
       setError(err instanceof Error ? err.message : "Could not create household portrait.");
     } finally {
       setPortraitBusy(false);
+    }
+  }
+
+  async function deletePhoto(job: Job) {
+    const confirmed = window.confirm(
+      `Permanently delete ${job.original_filename}? This removes the original and its individual edited image. Any already-created household group portrait will remain.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(job.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/jobs", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: job.id }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not delete photo.");
+
+      setJobs((current) => current.filter((item) => item.id !== job.id));
+      setSelectedJobIds((current) => current.filter((id) => id !== job.id));
+      setNotice("Photo and its individual stored images were deleted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete photo.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteHouseholdPortrait(portrait: HouseholdPortrait) {
+    const confirmed = window.confirm(
+      `Permanently delete the combined portrait for "${portrait.household_label}"? The individual dog photos will not be affected.`
+    );
+    if (!confirmed) return;
+
+    setDeletingPortraitId(portrait.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/household-portraits", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: portrait.id }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Could not delete household portrait.");
+
+      setHouseholdPortraits((current) => current.filter((item) => item.id !== portrait.id));
+      setNotice("Household portrait deleted. Individual dog photos were kept.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete household portrait.");
+    } finally {
+      setDeletingPortraitId(null);
     }
   }
 
@@ -404,9 +461,18 @@ export default function OwnerDashboard() {
                   <div className="owner-image-missing">The combined portrait is {portrait.status.replaceAll("_", " ")}.</div>
                 )}
                 {portrait.review_reason && <p className="owner-review-reason">{portrait.review_reason}</p>}
-                {portrait.finished_download_url && (
-                  <a className="owner-text-link" href={portrait.finished_download_url}>Download household portrait</a>
-                )}
+                <div className="owner-card-footer">
+                  {portrait.finished_download_url && (
+                    <a className="owner-text-link" href={portrait.finished_download_url}>Download household portrait</a>
+                  )}
+                  <button
+                    className="owner-button owner-button-danger"
+                    onClick={() => void deleteHouseholdPortrait(portrait)}
+                    disabled={deletingPortraitId === portrait.id}
+                  >
+                    {deletingPortraitId === portrait.id ? "Deleting…" : "Delete portrait"}
+                  </button>
+                </div>
               </article>
             ))}
           </div>
@@ -529,6 +595,16 @@ export default function OwnerDashboard() {
                       <a className="owner-text-link" href={job.original_url} target="_blank" rel="noreferrer">Open original</a>
                     )}
                   </div>
+                  <button
+                    className="owner-button owner-button-danger"
+                    onClick={() => void deletePhoto(job)}
+                    disabled={deletingId === job.id || ["prechecking", "processing", "quality_check"].includes(job.status)}
+                    title={["prechecking", "processing", "quality_check"].includes(job.status)
+                      ? "Wait for processing to finish or fail before deleting."
+                      : "Permanently delete this photo and its individual edited image."}
+                  >
+                    {deletingId === job.id ? "Deleting…" : "Delete photo"}
+                  </button>
                   {isOwner && (job.status === "needs_review" || job.status === "uploaded" || job.status === "failed" || job.status === "prechecking") && (
                     <div className="owner-actions">
                       {!job.finished_url && (
