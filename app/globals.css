@@ -109,3 +109,21 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 @media (max-width:480px) {
   .owner-household-form,.owner-household-gallery { grid-template-columns:1fr; }
 }
+
+
+/* Owner-only team account directory */
+.owner-account-count { color:#697381; font-size:12px; }
+.owner-team-list { border-top:1px solid #edf0f3; }
+.owner-team-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:13px 0; border-bottom:1px solid #edf0f3; }
+.owner-team-person { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.owner-team-person strong { font-size:14px; }
+.owner-team-person span { color:#59616d; font-size:13px; overflow-wrap:anywhere; }
+.owner-team-meta { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; color:#697381; font-size:12px; }
+.owner-account-status { border-radius:999px; padding:5px 9px; background:#edf0f4; }
+.owner-account-status.is-active { background:#e5f6eb; color:#176b37; }
+.owner-account-status.is-inactive { background:#fce8e8; color:#922d2d; }
+.owner-account-status.is-pending { background:#fff1dd; color:#8b4c00; }
+@media (max-width:520px) {
+  .owner-team-row { align-items:flex-start; flex-direction:column; }
+  .owner-team-meta { justify-content:flex-start; }
+}
