@@ -17,6 +17,14 @@ type Job = {
   finished_download_url: string | null;
 };
 
+type TeamAccount = {
+  email: string;
+  display_name: string | null;
+  role: string | null;
+  status: string;
+  created_at: string;
+};
+
 type HouseholdPortrait = {
   id: string;
   household_label: string;
@@ -43,6 +51,8 @@ const STATUS_OPTIONS = [
 
 export default function OwnerDashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [teamAccounts, setTeamAccounts] = useState<TeamAccount[]>([]);
+  const [teamAccountsError, setTeamAccountsError] = useState("");
   const [isOwner, setIsOwner] = useState(false);
   const [householdPortraits, setHouseholdPortraits] = useState<HouseholdPortrait[]>([]);
   const [householdSetupError, setHouseholdSetupError] = useState("");
@@ -81,6 +91,20 @@ export default function OwnerDashboard() {
         return;
       }
       setIsOwner(profile.role === "owner");
+
+      if (profile.role === "owner") {
+        const teamResponse = await fetch("/api/employee-accounts", { cache: "no-store" });
+        const teamBody = await teamResponse.json();
+        if (teamResponse.ok) {
+          setTeamAccounts(teamBody as TeamAccount[]);
+          setTeamAccountsError("");
+        } else {
+          setTeamAccountsError(teamBody.error || "Could not load team accounts.");
+        }
+      } else {
+        setTeamAccounts([]);
+        setTeamAccountsError("");
+      }
 
       const response = await fetch("/api/jobs", { cache: "no-store" });
       const body = await response.json();
@@ -265,6 +289,40 @@ export default function OwnerDashboard() {
 
       {notice && <p className="owner-notice">{notice}</p>}
       {error && <p className="owner-error">{error}</p>}
+
+      {isOwner && (
+        <section className="owner-panel">
+          <div className="owner-section-heading">
+            <div>
+              <h2>Team accounts</h2>
+              <p>Email addresses for people who have requested a salon sign-in link.</p>
+            </div>
+            <span className="owner-account-count">{teamAccounts.length} account(s)</span>
+          </div>
+          {teamAccountsError ? (
+            <p className="owner-error">{teamAccountsError}</p>
+          ) : teamAccounts.length === 0 ? (
+            <p className="owner-empty">No sign-in requests found yet. Employees need to enter their email on the salon sign-in page first.</p>
+          ) : (
+            <div className="owner-team-list">
+              {teamAccounts.map((account) => (
+                <div className="owner-team-row" key={account.email}>
+                  <div className="owner-team-person">
+                    <strong>{account.display_name || "Name not assigned"}</strong>
+                    <span>{account.email}</span>
+                  </div>
+                  <div className="owner-team-meta">
+                    <span>{account.role || "No role assigned"}</span>
+                    <span className={`owner-account-status ${account.status === "Active" ? "is-active" : account.status === "Inactive" ? "is-inactive" : "is-pending"}`}>
+                      {account.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="owner-panel">
         <div className="owner-section-heading">
