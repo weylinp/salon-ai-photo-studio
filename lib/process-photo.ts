@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createOpenAIClient } from "@/lib/openai";
 import { editPrompt } from "@/lib/prompts";
 import { toFile } from "openai";
-import { createPhotoThumbnail, editedThumbnailPath } from "@/lib/image-thumbnails";
+import { createPhotoThumbnail, editedThumbnailPath, legacyEditedThumbnailPath } from "@/lib/image-thumbnails";
 
 function parseJson(text: string): any {
   const cleaned = text.replace(/```json|```/g, "").trim();
@@ -250,7 +250,8 @@ export const processPhoto = inngest.createFunction(
       // Thumbnail generation is a convenience for the gallery; it must never block a finished edit.
       try {
         const thumbnail = await createPhotoThumbnail(editedBuffer);
-        const thumbnailPath = editedThumbnailPath(job.created_by, jobId);
+        const processedAt = new Date().toISOString();
+        const thumbnailPath = editedThumbnailPath(job.created_by, jobId, processedAt);
         const { error: thumbnailError } = await admin.storage
           .from("salon-photos")
           .upload(thumbnailPath, thumbnail, {
@@ -260,6 +261,16 @@ export const processPhoto = inngest.createFunction(
           });
         if (thumbnailError) {
           console.error("Edited thumbnail upload failed:", thumbnailError.message);
+        } else {
+          // Remove the previous preview only after the new version is safely stored.
+          const oldThumbnailPaths = [
+            editedThumbnailPath(job.created_by, jobId, job.processed_at),
+            legacyEditedThumbnailPath(job.created_by, jobId),
+          ].filter((path) => path !== thumbnailPath);
+          const { error: cleanupError } = await admin.storage
+            .from("salon-photos")
+            .remove([...new Set(oldThumbnailPaths)]);
+          if (cleanupError) console.error("Old thumbnail cleanup failed:", cleanupError.message);
         }
       } catch (thumbnailError) {
         console.error("Edited thumbnail generation failed:", thumbnailError);
@@ -273,11 +284,22 @@ export const processPhoto = inngest.createFunction(
           review_reason: needsReview
             ? String(quality.reason || "Automated identity check was uncertain.")
             : null,
-          ...(needsReview ? {} : { processed_at: new Date().toISOString() }),
+          processed_at: new Date().toISOString(),
         })
         .eq("id", jobId);
 
       if (updateError) throw updateError;
+
+      // Keep the previous full-size edit available through the entire run; remove it only
+      // after the replacement has passed QA, been stored, and the database row is updated.
+      if (job.finished_path && job.finished_path !== outputPath) {
+        const { error: oldEditCleanupError } = await admin.storage
+          .from("salon-photos")
+          .remove([job.finished_path]);
+        if (oldEditCleanupError) {
+          console.error("Previous edited photo cleanup failed:", oldEditCleanupError.message);
+        }
+      }
 
       return {
         status: needsReview ? "needs_review" : "finished",
