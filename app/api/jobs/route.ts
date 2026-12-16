@@ -266,7 +266,10 @@ export async function PATCH(request: Request) {
     }
 
     try {
-      await inngest.send({ name: "salon/photo.uploaded", data: { jobId: job.id } });
+      await inngest.send({
+        name: "salon/photo.uploaded",
+        data: { jobId: job.id, reprocessFromEdit: true },
+      });
     } catch {
       await admin
         .from("photo_jobs")
@@ -277,10 +280,10 @@ export async function PATCH(request: Request) {
         .eq("id", job.id)
         .eq("status", "processing");
 
-      return NextResponse.json({ error: "Could not queue this photo for reprocessing. Please try again." }, { status: 503 });
+      return NextResponse.json({ error: "Could not queue this AI-edit refinement. Please try again." }, { status: 503 });
     }
 
-    return NextResponse.json({ id: job.id, status: "processing", reprocessing: true });
+    return NextResponse.json({ id: job.id, status: "processing", reprocessing: true, source: "current_ai_edit" });
   }
 
   // Retry stuck uploads and photos stopped by the pre-edit check.
