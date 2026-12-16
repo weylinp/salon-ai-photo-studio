@@ -515,7 +515,7 @@ export default function OwnerDashboard() {
     }
   }
 
-  async function review(job: Job, action: "approve" | "reject" | "retry" | "force_edit") {
+  async function review(job: Job, action: "approve" | "reject" | "retry" | "force_edit" | "reprocess") {
     const label =
       action === "approve"
         ? "approve"
@@ -523,17 +523,21 @@ export default function OwnerDashboard() {
           ? "reject"
           : action === "force_edit"
             ? "proceed with the foreground dog and remove the partially visible background dog"
-            : "send this photo through AI editing again";
+            : action === "reprocess"
+              ? `reprocess ${job.original_filename} using the latest AI instructions`
+              : "send this photo through AI editing again";
     const confirmation =
       action === "retry" && job.status === "prechecking"
         ? "Restart this photo? Only continue if its Inngest run is failed or ended. Do not restart a run that is still queued or running."
-        : `Are you sure you want to ${label}?`;
+        : action === "reprocess"
+          ? `Reprocess the original photo for "${job.original_filename}" using the latest grooming-leash removal instructions? The existing edit will stay available unless a replacement finishes its quality checks.`
+          : `Are you sure you want to ${label}?`;
     if (!window.confirm(confirmation)) return;
 
     setActingId(job.id);
     setError("");
     setNotice("");
-    if (action === "retry") setStatusFilter("all");
+    if (action === "retry" || action === "reprocess") setStatusFilter("all");
 
     try {
       const response = await fetch("/api/jobs", {
@@ -551,7 +555,9 @@ export default function OwnerDashboard() {
             ? "Photo rejected. The review image remains stored."
             : action === "force_edit"
               ? "Owner override accepted. The editor will focus on the foreground dog and remove the partial background dog."
-              : "Photo sent back through AI editing. Its status will update as processing runs."
+              : action === "reprocess"
+                ? "Photo reprocessing started from the saved original. The current edit remains available until the new edit completes its quality checks."
+                : "Photo sent back through AI editing. Its status will update as processing runs."
       );
       await refresh();
     } catch (err) {
@@ -925,6 +931,18 @@ export default function OwnerDashboard() {
                           </button>
                         </>
                       )}
+                    </div>
+                  )}
+                  {isOwner && job.finished_url && ["finished", "needs_review", "rejected", "failed"].includes(job.status) && (
+                    <div className="owner-actions">
+                      <button
+                        className="owner-button owner-button-secondary"
+                        onClick={() => void review(job, "reprocess")}
+                        disabled={actingId === job.id}
+                        title="Run the saved original through the latest AI editing prompt and quality checks."
+                      >
+                        {actingId === job.id ? "Starting…" : "Reprocess with latest prompt"}
+                      </button>
                     </div>
                   )}
                 </div>
