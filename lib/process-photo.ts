@@ -262,16 +262,6 @@ export const processPhoto = inngest.createFunction(
           });
         if (thumbnailError) {
           console.error("Edited thumbnail upload failed:", thumbnailError.message);
-        } else {
-          // Remove the previous preview only after the new version is safely stored.
-          const oldThumbnailPaths = [
-            editedThumbnailPath(job.created_by, jobId, job.processed_at),
-            legacyEditedThumbnailPath(job.created_by, jobId),
-          ].filter((path) => path !== thumbnailPath);
-          const { error: cleanupError } = await admin.storage
-            .from("salon-photos")
-            .remove([...new Set(oldThumbnailPaths)]);
-          if (cleanupError) console.error("Old thumbnail cleanup failed:", cleanupError.message);
         }
       } catch (thumbnailError) {
         console.error("Edited thumbnail generation failed:", thumbnailError);
@@ -290,6 +280,19 @@ export const processPhoto = inngest.createFunction(
         .eq("id", jobId);
 
       if (updateError) throw updateError;
+
+      // The row now points at the new edit. Remove old preview versions so the next
+      // gallery request cannot accidentally regenerate or show the previous image.
+      const oldThumbnailPaths = [
+        editedThumbnailPath(job.created_by, jobId, job.processed_at),
+        legacyEditedThumbnailPath(job.created_by, jobId),
+      ].filter((path) => path !== editedThumbnailPath(job.created_by, jobId, processedAt));
+      const { error: thumbnailCleanupError } = await admin.storage
+        .from("salon-photos")
+        .remove([...new Set(oldThumbnailPaths)]);
+      if (thumbnailCleanupError) {
+        console.error("Previous edited thumbnail cleanup failed:", thumbnailCleanupError.message);
+      }
 
       // Keep the previous full-size edit available through the entire run; remove it only
       // after the replacement has passed QA, been stored, and the database row is updated.
