@@ -8,7 +8,14 @@ export function originalThumbnailPath(userId: string, jobId: string) {
   return `thumbnails/${userId}/${jobId}/original.webp`;
 }
 
-export function editedThumbnailPath(userId: string, jobId: string) {
+export function editedThumbnailPath(userId: string, jobId: string, version?: string | null) {
+  const suffix = version
+    ? `edited-${version.replace(/[^a-zA-Z0-9_-]/g, "")}`
+    : "edited";
+  return `thumbnails/${userId}/${jobId}/${suffix}.webp`;
+}
+
+export function legacyEditedThumbnailPath(userId: string, jobId: string) {
   return `thumbnails/${userId}/${jobId}/edited.webp`;
 }
 
