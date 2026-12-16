@@ -247,10 +247,11 @@ export const processPhoto = inngest.createFunction(
         throw new Error(`Could not save the edited image: ${uploadError.message}`);
       }
 
+      const processedAt = new Date().toISOString();
+
       // Thumbnail generation is a convenience for the gallery; it must never block a finished edit.
       try {
         const thumbnail = await createPhotoThumbnail(editedBuffer);
-        const processedAt = new Date().toISOString();
         const thumbnailPath = editedThumbnailPath(job.created_by, jobId, processedAt);
         const { error: thumbnailError } = await admin.storage
           .from("salon-photos")
@@ -284,7 +285,7 @@ export const processPhoto = inngest.createFunction(
           review_reason: needsReview
             ? String(quality.reason || "Automated identity check was uncertain.")
             : null,
-          processed_at: new Date().toISOString(),
+          processed_at: processedAt,
         })
         .eq("id", jobId);
 
