@@ -60,6 +60,7 @@ export const processPhoto = inngest.createFunction(
   async ({ event, step }) => {
     const jobId = event.data.jobId as string;
     const forceEdit = event.data.forceEdit === true;
+    const reprocessFromEdit = event.data.reprocessFromEdit === true;
     const admin = createAdminClient();
 
     try {
@@ -86,24 +87,29 @@ export const processPhoto = inngest.createFunction(
       if (error) throw error;
     });
 
-    // Keep binary image data out of Inngest step results. Step results have a 4 MiB limit.
-    const originalReference = await step.run("get-original-photo-reference", async () => ({
-      path: job.original_path,
-      mime: job.mime_type || "image/jpeg",
-    }));
+    // Reprocessing can start from the existing AI edit instead of returning to the salon original.
+    // Keep binary image data outside Inngest step results (4 MiB step-result limit).
+    const processingSource = await step.run("get-processing-source-reference", async () => {
+      if (reprocessFromEdit && !job.finished_path) {
+        throw new Error("This photo has no saved AI edit to refine.");
+      }
+      return reprocessFromEdit
+        ? { path: job.finished_path as string, mime: "image/png", label: "current AI edit" }
+        : { path: job.original_path, mime: job.mime_type || "image/jpeg", label: "original photo" };
+    });
 
     const { data: originalData, error: originalDownloadError } = await admin.storage
       .from("salon-photos")
-      .download(originalReference.path);
+      .download(processingSource.path);
 
     if (originalDownloadError || !originalData) {
-      throw new Error(`Could not download original photo: ${originalDownloadError?.message || "No file returned"}`);
+      throw new Error(`Could not download ${processingSource.label}: ${originalDownloadError?.message || "No file returned"}`);
     }
 
     const originalBuffer = Buffer.from(await originalData.arrayBuffer());
     const original = {
       base64: originalBuffer.toString("base64"),
-      mime: originalReference.mime,
+      mime: processingSource.mime,
     };
 
     const precheck = forceEdit
@@ -180,7 +186,7 @@ export const processPhoto = inngest.createFunction(
           process.env.OPENAI_IMAGE_MODEL ||
           "gpt-image-2.5-sunburst",
         image: imageFile,
-        prompt: editPrompt(job.season, job.style, forceEdit),
+        prompt: editPrompt(job.season, job.style, forceEdit, reprocessFromEdit),
         size: "1024x1536",
         quality: "high",
         output_format: "png",
@@ -208,8 +214,9 @@ export const processPhoto = inngest.createFunction(
             content: [
               {
                 type: "input_text",
-                text:
-                  "Compare these two images. The first is the original grooming photo and the second is the edited portrait. The intended subject is the prominent foreground dog in the original. If a second dog is only partially visible in the original background, do not treat that background dog as the intended subject. Assess whether the foreground dog's identity is preserved in the edited portrait, including coat color, markings, face, ears, proportions, and pose. Confirm that the final edited portrait contains only the intended foreground dog; any incidental background dog should be absent. Also inspect the entire edited image for grooming equipment: the blue grooming leash/nylon loop tied to the grooming table, restraint leads, tethers, clips, snap hooks, grooming arms, and table attachments. Set no_grooming_restraints=true only when all grooming restraints and their attachment hardware are completely absent from the edited image, including tiny fragments or partial sections near the dog's neck, chest, back, or above the dog. Do not count a genuine customer collar, harness, or ID tag as a grooming restraint unless it is clearly the salon tether. Be conservative: if any part of a grooming restraint remains or you are uncertain, set no_grooming_restraints=false and explain what remains. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), no_grooming_restraints (boolean), reason (string).",
+                text: reprocessFromEdit
+                  ? "Compare these two images. The first is the current AI-edited portrait that was used as the starting point; the second is the newly refined portrait. Confirm that the same dog's identity remains preserved, including coat color, markings, face, ears, proportions, expression, and pose. Confirm exactly one dog remains. Inspect the entire new image for grooming equipment: the blue grooming leash/nylon loop tied to the grooming table, restraint leads, tethers, clips, snap hooks, grooming arms, and table attachments. Set no_grooming_restraints=true only when all grooming restraints and their attachment hardware are completely absent from the new image, including tiny fragments or partial sections near the dog's neck, chest, back, or above the dog. Do not count a genuine customer collar, harness, or ID tag as a grooming restraint unless it is clearly the salon tether. Be conservative: if any part remains or you are uncertain, set no_grooming_restraints=false and explain what remains. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), no_grooming_restraints (boolean), reason (string)."
+                  : "Compare these two images. The first is the original grooming photo and the second is the edited portrait. The intended subject is the prominent foreground dog in the original. If a second dog is only partially visible in the original background, do not treat that background dog as the intended subject. Assess whether the foreground dog's identity is preserved in the edited portrait, including coat color, markings, face, ears, proportions, and pose. Confirm that the final edited portrait contains only the intended foreground dog; any incidental background dog should be absent. Also inspect the entire edited image for grooming equipment: the blue grooming leash/nylon loop tied to the grooming table, restraint leads, tethers, clips, snap hooks, grooming arms, and table attachments. Set no_grooming_restraints=true only when all grooming restraints and their attachment hardware are completely absent from the edited image, including tiny fragments or partial sections near the dog's neck, chest, back, or above the dog. Do not count a genuine customer collar, harness, or ID tag as a grooming restraint unless it is clearly the salon tether. Be conservative: if any part of a grooming restraint remains or you are uncertain, set no_grooming_restraints=false and explain what remains. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), no_grooming_restraints (boolean), reason (string).",
               },
               {
                 type: "input_image",
@@ -231,9 +238,13 @@ export const processPhoto = inngest.createFunction(
         quality.identity_preserved !== true ||
         quality.one_dog !== true ||
         quality.no_grooming_restraints !== true;
+      const processedAt = new Date().toISOString();
+      const versionSuffix = reprocessFromEdit
+        ? processedAt.replace(/[^0-9]/g, "")
+        : "";
       const outputPath = needsReview
-        ? `needs-review/${job.created_by}/${jobId}/edited.png`
-        : `facebook-ready/${job.created_by}/${jobId}/edited.png`;
+        ? `needs-review/${job.created_by}/${jobId}/edited${versionSuffix ? `-${versionSuffix}` : ""}.png`
+        : `facebook-ready/${job.created_by}/${jobId}/edited${versionSuffix ? `-${versionSuffix}` : ""}.png`;
 
       const { error: uploadError } = await admin.storage
         .from("salon-photos")
@@ -246,8 +257,6 @@ export const processPhoto = inngest.createFunction(
       if (uploadError) {
         throw new Error(`Could not save the edited image: ${uploadError.message}`);
       }
-
-      const processedAt = new Date().toISOString();
 
       // Thumbnail generation is a convenience for the gallery; it must never block a finished edit.
       try {
