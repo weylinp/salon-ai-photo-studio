@@ -22,7 +22,12 @@ export function householdPortraitPrompt(season: string, style: string, dogCount:
   return `Create ONE cohesive, photorealistic group portrait using the dogs in the reference images. The reference images are separate individual portraits, and each contains one specific dog. Include exactly ${dogCount} dogs in the final image, one for each reference image. Preserve each dog as the same individual shown in its own reference: match its coat colors, markings, face, eyes, nose, ears, size, body proportions, and distinctive features. Keep the dogs visually separate and recognizable; do not blend their features, omit a dog, duplicate a dog, or add another animal. Arrange them naturally together in one group pose with realistic relative sizes, all dogs fully visible, with no ears, paws, or tails cut off. Use a single consistent scene: ${scene}. Give the group a balanced professional pet-photography composition, natural contact shadows, realistic fur, and consistent lighting. Do not reuse the separate backgrounds from the reference portraits. No text, logo, watermark, people, props covering the dogs, or collage/panel layout.`;
 }
 
-export function editPrompt(season: string, style: string, focusOnForegroundDog = false) {
+export function editPrompt(
+  season: string,
+  style: string,
+  focusOnForegroundDog = false,
+  refineExistingEdit = false
+) {
   const scene = backgrounds[season]?.[style] ?? backgrounds.winter.realistic;
   const foregroundDogInstruction = focusOnForegroundDog
     ? `
@@ -34,7 +39,18 @@ OWNER OVERRIDE — FOREGROUND SUBJECT:
 - Do not change or replace the main foreground dog.
 `
     : "";
-  return `Edit this ONE original dog photograph. Replace only the background with ${scene}.
+  const editingGoal = refineExistingEdit
+    ? `Refine this existing AI-edited dog portrait. This image is the current AI edit and MUST be used as the starting point; do not go back to or recreate the original grooming-salon photo. Keep the existing seasonal background, composition, pose, framing, lighting, and overall look. Make only the cleanup needed to remove any remaining blue grooming leash, grooming loop, tether, clips, or table attachment. Do not redesign the scene or create a new portrait from scratch.`
+    : `Edit this ONE original dog photograph. Replace only the background with ${scene}.`;
+  return `${editingGoal}
+
+${refineExistingEdit ? `REFINEMENT MODE — PRESERVE THE EXISTING AI PORTRAIT:
+- Treat the supplied image as the approved visual starting point, not as an unedited grooming photo.
+- Keep the current seasonal background and composition unchanged.
+- Do not restore the grooming salon, grooming table, or original background.
+- Do not change the dog's pose, coat styling, face, expression, markings, or proportions.
+- Make localized corrections only where grooming equipment remains.
+` : ""}
 
 ${foregroundDogInstruction}
 SUBJECT PRESERVATION IS THE HIGHEST PRIORITY:
