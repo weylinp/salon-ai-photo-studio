@@ -524,15 +524,15 @@ export default function OwnerDashboard() {
           : action === "force_edit"
             ? "proceed with the foreground dog and remove the partially visible background dog"
             : action === "reprocess"
-              ? `reprocess ${job.original_filename} using the latest AI instructions`
+              ? `reprocess ${job.original_filename} from the original photo using the latest AI instructions`
               : "send this photo through AI editing again";
     const confirmation =
       action === "retry" && job.status === "prechecking"
         ? "Restart this photo? Only continue if its Inngest run is failed or ended. Do not restart a run that is still queued or running."
         : action === "reprocess"
-          ? `Refine the existing AI edit for "${job.original_filename}" using the latest grooming-leash removal instructions? The current edit is the starting image. Repeated AI edits can slightly change fine fur details.`
+          ? ""
           : `Are you sure you want to ${label}?`;
-    if (!window.confirm(confirmation)) return;
+    if (confirmation && !window.confirm(confirmation)) return;
 
     setActingId(job.id);
     setError("");
@@ -556,7 +556,7 @@ export default function OwnerDashboard() {
             : action === "force_edit"
               ? "Owner override accepted. The editor will focus on the foreground dog and remove the partial background dog."
               : action === "reprocess"
-                ? "AI-edit refinement started. The existing edited portrait is being used as the input image."
+                ? "Reprocessing started from the original photo. The latest AI instructions and quality checks will be used."
                 : "Photo sent back through AI editing. Its status will update as processing runs."
       );
       await refresh();
@@ -939,9 +939,9 @@ export default function OwnerDashboard() {
                         className="owner-button owner-button-secondary"
                         onClick={() => void review(job, "reprocess")}
                         disabled={actingId === job.id}
-                        title="Use the current AI-edited portrait as the input and run the latest grooming-restraint cleanup and quality checks."
+                        title="Reprocess the saved original photo using the latest grooming-restraint cleanup and quality checks."
                       >
-                        {actingId === job.id ? "Starting…" : "Refine current AI edit"}
+                        {actingId === job.id ? "Starting…" : "Reprocess from original"}
                       </button>
                     </div>
                   )}
