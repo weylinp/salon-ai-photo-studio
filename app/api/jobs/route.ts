@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inngest } from "@/lib/inngest";
-import { createPhotoThumbnail, editedThumbnailPath, originalThumbnailPath } from "@/lib/image-thumbnails";
+import { createPhotoThumbnail, editedThumbnailPath, legacyEditedThumbnailPath, originalThumbnailPath } from "@/lib/image-thumbnails";
 
 async function createOrGetThumbnailUrl(
   admin: ReturnType<typeof createAdminClient>,
@@ -43,6 +43,28 @@ async function createOrGetThumbnailUrl(
     console.error("Photo thumbnail generation failed:", thumbnailPath, error);
     return sourceFallback();
   }
+}
+
+async function createOrGetEditedThumbnailUrl(
+  admin: ReturnType<typeof createAdminClient>,
+  sourcePath: string,
+  userId: string,
+  jobId: string,
+  processedAt: string | null
+): Promise<string | null> {
+  const bucket = admin.storage.from("salon-photos");
+  const versionedPath = editedThumbnailPath(userId, jobId, processedAt);
+
+  // A reprocessed edit gets a new path so browser/CDN caches cannot show the old preview.
+  const { data: versioned } = await bucket.createSignedUrl(versionedPath, 60 * 60);
+  if (versioned?.signedUrl) return versioned.signedUrl;
+
+  // Continue using existing thumbnails for older jobs until they are reprocessed.
+  const legacyPath = legacyEditedThumbnailPath(userId, jobId);
+  const { data: legacy } = await bucket.createSignedUrl(legacyPath, 60 * 60);
+  if (legacy?.signedUrl) return legacy.signedUrl;
+
+  return createOrGetThumbnailUrl(admin, sourcePath, versionedPath);
 }
 
 async function getContext() {
@@ -134,7 +156,7 @@ export async function GET(request: Request) {
 
   const enriched = await Promise.all((jobs ?? []).map(async (job: any) => {
     const originalPreviewPath = originalThumbnailPath(job.created_by, job.id);
-    const editedPreviewPath = editedThumbnailPath(job.created_by, job.id);
+    const editedPreviewPath = editedThumbnailPath(job.created_by, job.id, job.processed_at);
     const [originalResult, finishedResult, downloadResult, originalPreviewUrl, editedPreviewUrl] = await Promise.all([
       admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 60),
       job.finished_path
@@ -145,7 +167,7 @@ export async function GET(request: Request) {
         : Promise.resolve({ data: null, error: null }),
       createOrGetThumbnailUrl(admin, job.original_path, originalPreviewPath),
       job.finished_path
-        ? createOrGetThumbnailUrl(admin, job.finished_path, editedPreviewPath)
+        ? createOrGetEditedThumbnailUrl(admin, job.finished_path, job.created_by, job.id, job.processed_at)
         : Promise.resolve(null),
     ]);
 
@@ -388,7 +410,7 @@ export async function DELETE(request: Request) {
 
   const { data: job, error: lookupError } = await admin
     .from("photo_jobs")
-    .select("id,created_by,status,original_path,finished_path")
+    .select("id,created_by,status,original_path,finished_path,processed_at")
     .eq("id", payload.id)
     .single();
 
@@ -429,7 +451,8 @@ export async function DELETE(request: Request) {
     job.original_path,
     job.finished_path,
     originalThumbnailPath(job.created_by, job.id),
-    editedThumbnailPath(job.created_by, job.id),
+    editedThumbnailPath(job.created_by, job.id, job.processed_at),
+    legacyEditedThumbnailPath(job.created_by, job.id),
     `processing/${job.created_by}/${job.id}/edited.png`,
     `needs-review/${job.created_by}/${job.id}/edited.png`,
     `facebook-ready/${job.created_by}/${job.id}/edited.png`,
