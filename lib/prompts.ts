@@ -48,14 +48,21 @@ SUBJECT PRESERVATION IS THE HIGHEST PRIORITY:
 - Keep realistic fur edges and natural contact shadows.
 - Do not place decorations over the dog.
 
-REMOVE DISTRACTING GROOMING EQUIPMENT:
-- Remove grooming loops, restraint loops, restraint leads, leashes, and grooming restraints that are visible in the photo.
-- Remove grooming tables, table arms, grooming equipment, clippers, brushes, tools, towels, cords, and other distracting salon clutter.
+CRITICAL REQUIRED CLEANUP — REMOVE THE BLUE GROOMING LEASH / TABLE LOOP:
+- The blue grooming leash or blue nylon grooming loop that tethers the dog to the grooming table MUST be completely removed from the final image.
+- Remove the entire restraint assembly, not just the most obvious section: the blue strap/loop, lead, tether, clip, snap hook, metal fastener, connector, and any visible section running to the grooming arm, pole, or table.
+- Inspect the dog's neck, chest, back, the space above the dog, and the grooming arm/table area. Do not leave a short blue fragment, thin line, clip, dangling end, shadow, reflection, or partial loop anywhere in the finished portrait.
+- If the blue loop crosses the dog's coat, carefully reconstruct the fur underneath it with matching direction, length, texture, color, and markings. The result must look like uninterrupted natural fur, not a blurred or painted patch.
+- This blue grooming restraint is salon equipment, NOT the dog's collar. Remove it even when it is attached around the dog's neck.
+- Preserve a genuine customer-owned collar, harness, bandana, ID tag, or other normal accessory only when it is clearly separate from the grooming restraint.
+- Do not remove, reshape, recolor, shorten, or replace the dog's neck, head, chest, body, or any other anatomy while removing the restraint.
+
+REMOVE ALL OTHER DISTRACTING GROOMING EQUIPMENT:
+- Remove every visible grooming loop, restraint loop, restraint lead, leash, tether, grooming arm, table arm, and grooming-table attachment.
+- Remove grooming tables, other grooming equipment, clippers, brushes, tools, towels, cords, and distracting salon clutter.
 - When removing an object, naturally reconstruct the area behind it with realistic fur only where needed and a coherent seasonal background.
-- Do not remove, reshape, recolor, or replace any part of the dog to remove equipment. Keep the dog's anatomy and coat intact.
-- Keep the dog's collar and other identifying accessories unless the user specifically asks to remove them.
-- Do not remove ordinary body features, tags, or accessories that are part of the dog's appearance unless specifically requested.
-- If a grooming restraint crosses or obscures the dog, remove only the restraint and carefully preserve the underlying dog; do not invent uncertain anatomy.
+- Do not leave fragments, clips, fasteners, shadows, or reflections from removed equipment.
+- If a restraint crosses or partly obscures the dog, remove only the restraint and carefully preserve the underlying dog. Never invent uncertain anatomy or replace the dog's coat with a smooth artificial patch.
 
 Create a polished professional pet-grooming portrait with realistic lighting and depth. Minor exposure and contrast improvement is acceptable. The dog must remain the same individual shown in the input. Output one portrait image, no collage, text, logo, or watermark.`;
 }
