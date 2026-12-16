@@ -60,7 +60,8 @@ export const processPhoto = inngest.createFunction(
   async ({ event, step }) => {
     const jobId = event.data.jobId as string;
     const forceEdit = event.data.forceEdit === true;
-    const reprocessFromEdit = event.data.reprocessFromEdit === true;
+    // Reprocessing always starts from the saved original salon photo.
+    const reprocessFromEdit = false;
     const admin = createAdminClient();
 
     try {
