@@ -530,7 +530,7 @@ export default function OwnerDashboard() {
       action === "retry" && job.status === "prechecking"
         ? "Restart this photo? Only continue if its Inngest run is failed or ended. Do not restart a run that is still queued or running."
         : action === "reprocess"
-          ? `Reprocess the original photo for "${job.original_filename}" using the latest grooming-leash removal instructions? The existing edit will stay available unless a replacement finishes its quality checks.`
+          ? `Refine the existing AI edit for "${job.original_filename}" using the latest grooming-leash removal instructions? The current edit is the starting image. Repeated AI edits can slightly change fine fur details.`
           : `Are you sure you want to ${label}?`;
     if (!window.confirm(confirmation)) return;
 
@@ -556,7 +556,7 @@ export default function OwnerDashboard() {
             : action === "force_edit"
               ? "Owner override accepted. The editor will focus on the foreground dog and remove the partial background dog."
               : action === "reprocess"
-                ? "Photo reprocessing started from the saved original. The current edit remains available until the new edit completes its quality checks."
+                ? "AI-edit refinement started. The existing edited portrait is being used as the input image."
                 : "Photo sent back through AI editing. Its status will update as processing runs."
       );
       await refresh();
@@ -939,9 +939,9 @@ export default function OwnerDashboard() {
                         className="owner-button owner-button-secondary"
                         onClick={() => void review(job, "reprocess")}
                         disabled={actingId === job.id}
-                        title="Run the saved original through the latest AI editing prompt and quality checks."
+                        title="Use the current AI-edited portrait as the input and run the latest grooming-restraint cleanup and quality checks."
                       >
-                        {actingId === job.id ? "Starting…" : "Reprocess with latest prompt"}
+                        {actingId === job.id ? "Starting…" : "Refine current AI edit"}
                       </button>
                     </div>
                   )}
