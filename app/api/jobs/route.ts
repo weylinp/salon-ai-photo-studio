@@ -220,8 +220,8 @@ export async function PATCH(request: Request) {
   }
 
   const payload = body as { id?: unknown; action?: unknown };
-  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject", "retry", "force_edit"].includes(String(payload.action))) {
-    return NextResponse.json({ error: "A job ID and approve, reject, or retry action are required." }, { status: 400 });
+  if (typeof payload.id !== "string" || !payload.id || !["approve", "reject", "retry", "force_edit", "reprocess"].includes(String(payload.action))) {
+    return NextResponse.json({ error: "A job ID and valid photo action are required." }, { status: 400 });
   }
 
   const { data: job, error: lookupError } = await admin
@@ -234,7 +234,54 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Photo job not found." }, { status: 404 });
   }
 
-  const action = payload.action as "approve" | "reject" | "retry" | "force_edit";
+  const action = payload.action as "approve" | "reject" | "retry" | "force_edit" | "reprocess";
+
+  // Reprocess a photo that already has an edit, using the latest prompt and quality checks.
+  // Keep the previous edit in Storage until the replacement has passed QA and been saved.
+  if (action === "reprocess") {
+    const reprocessableStatuses = ["finished", "needs_review", "rejected", "failed"];
+    if (!reprocessableStatuses.includes(job.status) || !job.finished_path) {
+      return NextResponse.json({
+        error: "Reprocessing is available only for a completed or previously edited photo.",
+      }, { status: 409 });
+    }
+
+    const previousStatus = job.status;
+    const { data: claimed, error: claimError } = await admin
+      .from("photo_jobs")
+      .update({ status: "processing", review_reason: null, error_message: null, dog_count: null })
+      .eq("id", job.id)
+      .eq("status", previousStatus)
+      .not("finished_path", "is", null)
+      .select("id")
+      .maybeSingle();
+
+    if (claimError) {
+      return NextResponse.json({ error: claimError.message }, { status: 500 });
+    }
+    if (!claimed) {
+      return NextResponse.json({
+        error: "This photo has already been picked up or changed. Refresh the dashboard.",
+      }, { status: 409 });
+    }
+
+    try {
+      await inngest.send({ name: "salon/photo.uploaded", data: { jobId: job.id } });
+    } catch {
+      await admin
+        .from("photo_jobs")
+        .update({
+          status: previousStatus,
+          review_reason: job.review_reason,
+        })
+        .eq("id", job.id)
+        .eq("status", "processing");
+
+      return NextResponse.json({ error: "Could not queue this photo for reprocessing. Please try again." }, { status: 503 });
+    }
+
+    return NextResponse.json({ id: job.id, status: "processing", reprocessing: true });
+  }
 
   // Retry stuck uploads and photos stopped by the pre-edit check.
   // Atomically claim the row with a different status so a second click cannot enqueue it again.
