@@ -209,7 +209,7 @@ export const processPhoto = inngest.createFunction(
               {
                 type: "input_text",
                 text:
-                  "Compare these two images. The first is the original grooming photo and the second is the edited portrait. The intended subject is the prominent foreground dog in the original. If a second dog is only partially visible in the original background, do not treat that background dog as the intended subject. Assess whether the foreground dog's identity is preserved in the edited portrait, including coat color, markings, face, ears, proportions, and pose. Confirm that the final edited portrait contains only the intended foreground dog; any incidental background dog should be absent. Be conservative about preserving the foreground dog's identity. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), reason (string).",
+                  "Compare these two images. The first is the original grooming photo and the second is the edited portrait. The intended subject is the prominent foreground dog in the original. If a second dog is only partially visible in the original background, do not treat that background dog as the intended subject. Assess whether the foreground dog's identity is preserved in the edited portrait, including coat color, markings, face, ears, proportions, and pose. Confirm that the final edited portrait contains only the intended foreground dog; any incidental background dog should be absent. Also inspect the entire edited image for grooming equipment: the blue grooming leash/nylon loop tied to the grooming table, restraint leads, tethers, clips, snap hooks, grooming arms, and table attachments. Set no_grooming_restraints=true only when all grooming restraints and their attachment hardware are completely absent from the edited image, including tiny fragments or partial sections near the dog's neck, chest, back, or above the dog. Do not count a genuine customer collar, harness, or ID tag as a grooming restraint unless it is clearly the salon tether. Be conservative: if any part of a grooming restraint remains or you are uncertain, set no_grooming_restraints=false and explain what remains. Return only JSON with keys identity_preserved (boolean), one_dog (boolean), no_grooming_restraints (boolean), reason (string).",
               },
               {
                 type: "input_image",
@@ -229,7 +229,8 @@ export const processPhoto = inngest.createFunction(
       const quality = parseJson(qualityResponse.output_text);
       const needsReview =
         quality.identity_preserved !== true ||
-        quality.one_dog !== true;
+        quality.one_dog !== true ||
+        quality.no_grooming_restraints !== true;
       const outputPath = needsReview
         ? `needs-review/${job.created_by}/${jobId}/edited.png`
         : `facebook-ready/${job.created_by}/${jobId}/edited.png`;
