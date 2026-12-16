@@ -156,7 +156,6 @@ export async function GET(request: Request) {
 
   const enriched = await Promise.all((jobs ?? []).map(async (job: any) => {
     const originalPreviewPath = originalThumbnailPath(job.created_by, job.id);
-    const editedPreviewPath = editedThumbnailPath(job.created_by, job.id, job.processed_at);
     const [originalResult, finishedResult, downloadResult, originalPreviewUrl, editedPreviewUrl] = await Promise.all([
       admin.storage.from("salon-photos").createSignedUrl(job.original_path, 60 * 60),
       job.finished_path
