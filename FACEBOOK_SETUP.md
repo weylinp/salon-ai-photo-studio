@@ -14,6 +14,6 @@ The status endpoint never returns either token. The previous Facebook Login/OAut
 
 1. Run `supabase/facebook_daily_albums.sql` in the Supabase SQL Editor. This creates private server-only tracking tables for one album per Central Time calendar day and prevents already-published photos from being uploaded again.
 2. The Inngest schedule runs at **7:00 PM America/Chicago** every day. Inngest's timezone-aware cron keeps the schedule at 7 PM through CST/CDT changes.
-3. Only `photo_jobs` rows with status `finished`, a `facebook-ready/` storage path, and a `processed_at` timestamp on that Central Time calendar day are eligible. Photos in `needs_review` are not included.
+3. Only `photo_jobs` rows with status `finished` and a `facebook-ready/` storage path are eligible. Photos in `needs_review` are not included. Any approved photo not previously published is picked up at the next run, including late approvals from earlier days.
 4. The scheduled function creates one Page album, uploads the eligible edited PNGs, and records album/photo IDs in Supabase. Days with no eligible photos are skipped.
 5. Confirm the Inngest app syncs the new scheduled function after deployment. Test with a small set of approved photos before relying on the schedule.
