@@ -11,7 +11,7 @@ export async function GET(request: Request) {
 
   const auth = await createClient();
   const { data: { user } } = await auth.auth.getUser();
-  if (!user) return NextResponse.redirect(new URL("/login", request.url));
+  if (!user) return NextResponse.redirect(new URL("/", request.url));
 
   const admin = createAdminClient();
   const { data: profile } = await admin.from("employee_profiles")
