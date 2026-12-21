@@ -54,17 +54,26 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
 
   // Claim the photo before contacting Facebook. Uncertain outcomes are held for
   // manual reconciliation rather than risking an accidental duplicate post.
-  const { error: claimError } = await admin.from("facebook_post_photos").insert({
+  const { data: prior, error: priorError } = await admin
+    .from("facebook_post_photos")
+    .select("status")
+    .eq("job_id", job.id)
+    .maybeSingle();
+  if (priorError) throw priorError;
+  if (prior?.status === "published" || prior?.status === "uploading") {
+    throw new Error(`Photo ${job.id} is already published or may have reached Facebook; check the Page before retrying.`);
+  }
+
+  const claim = {
     job_id: job.id,
     local_date: new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" }),
     status: "uploading",
-  });
-  if (claimError) {
-    if (claimError.code === "23505") {
-      throw new Error(`Photo ${job.id} is already claimed for publishing; check Facebook before retrying.`);
-    }
-    throw claimError;
-  }
+    last_error: null,
+  };
+  const { error: claimError } = prior
+    ? await admin.from("facebook_post_photos").update(claim).eq("job_id", job.id)
+    : await admin.from("facebook_post_photos").insert(claim);
+  if (claimError) throw claimError;
 
   const { data: file, error: downloadError } = await admin.storage
     .from("salon-photos")
