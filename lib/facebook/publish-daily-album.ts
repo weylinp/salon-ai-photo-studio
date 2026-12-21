@@ -87,6 +87,15 @@ export async function publishDailyFacebookAlbum(now = new Date()) {
 
   let albumId = existingAlbum?.facebook_album_id as string | null;
   if (!albumId) {
+    // Claim album creation before calling Facebook. If the process dies after
+    // Facebook creates it but before we save its ID, do not blindly create a duplicate.
+    if (existingAlbum?.status === "publishing") {
+      throw new Error("Album creation may have reached Facebook but its ID was not saved. Check the Page before retrying.");
+    }
+    const { error: claimError } = await admin.from("facebook_daily_albums")
+      .update({ status: "publishing", last_error: null })
+      .eq("local_date", bounds.localDate);
+    if (claimError) throw claimError;
     const albumForm = new URLSearchParams({
       name: `The Crooked Tail — ${bounds.localDate}`,
       message: `Today's freshly groomed pups at The Crooked Tail! 🐾`,
@@ -116,11 +125,30 @@ export async function publishDailyFacebookAlbum(now = new Date()) {
       publishedCount++;
       continue;
     }
+    if (prior?.status === "uploading") {
+      throw new Error(`Photo ${job.id} may already have reached Facebook but its ID was not saved. Check the album before retrying.`);
+    }
+
+    // Claim before upload. An uncertain outcome is held for manual reconciliation
+    // rather than automatically uploading the same image twice.
+    const { error: claimPhotoError } = await admin.from("facebook_album_photos").upsert({
+      job_id: job.id,
+      local_date: bounds.localDate,
+      status: "uploading",
+      last_error: null,
+    }, { onConflict: "job_id" });
+    if (claimPhotoError) throw claimPhotoError;
 
     const { data: file, error: downloadError } = await admin.storage
       .from("salon-photos")
       .download(job.finished_path);
-    if (downloadError || !file) throw new Error(`Could not download approved photo ${job.id}: ${downloadError?.message || "file missing"}`);
+    if (downloadError || !file) {
+      await admin.from("facebook_album_photos").update({
+        status: "failed",
+        last_error: downloadError?.message || "file missing",
+      }).eq("job_id", job.id);
+      throw new Error(`Could not download approved photo ${job.id}: ${downloadError?.message || "file missing"}`);
+    }
 
     const form = new FormData();
     form.set("source", new Blob([await file.arrayBuffer()], { type: "image/png" }), "edited.png");
@@ -130,7 +158,13 @@ export async function publishDailyFacebookAlbum(now = new Date()) {
       `https://graph.facebook.com/${GRAPH_VERSION}/${albumId}/photos`,
       form
     );
-    if (typeof photo.id !== "string") throw new Error(`Facebook returned no photo ID for ${job.id}.`);
+    if (typeof photo.id !== "string") {
+      await admin.from("facebook_album_photos").update({
+        status: "failed",
+        last_error: "Facebook returned no photo ID.",
+      }).eq("job_id", job.id);
+      throw new Error(`Facebook returned no photo ID for ${job.id}.`);
+    }
 
     const { error: saveError } = await admin.from("facebook_album_photos").upsert({
       job_id: job.id,
