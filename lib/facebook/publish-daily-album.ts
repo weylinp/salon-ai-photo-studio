@@ -123,10 +123,13 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
     );
   } catch (error) {
     if (error instanceof FacebookGraphApiError) {
-      await admin.from("facebook_post_photos").update({
+      const { error: markFailedError } = await admin.from("facebook_post_photos").update({
         status: "failed",
         last_error: error.message.slice(0, 1000),
       }).eq("job_id", job.id);
+      if (markFailedError) throw markFailedError;
+      // Definite rejection: report it without stopping the remaining queue.
+      return { jobId: job.id, status: "failed", error: error.message };
     }
     // Network errors and unreadable successful responses remain "uploading":
     // Facebook may have accepted the post, so an automatic retry could duplicate it.
