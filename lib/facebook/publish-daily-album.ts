@@ -18,14 +18,14 @@ function localDateParts(date: Date) {
 function localDayUtcBounds(date: Date) {
   const { year, month, day } = localDateParts(date);
   // Use the IANA timezone offset at local midnight; this handles CST/CDT.
-  const midnight = new Date(`${year}-${month}-${day}T00:00:00`);
+  const probe = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12));
   const localString = new Intl.DateTimeFormat("en-US", {
     timeZone: TIME_ZONE,
     timeZoneName: "longOffset",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).format(midnight);
+  }).format(probe);
   const offset = localString.match(/GMT([+-])(\d{2}):(\d{2})/);
   if (!offset) throw new Error("Could not determine the Central Time offset.");
   const minutes = (Number(offset[2]) * 60 + Number(offset[3])) * (offset[1] === "+" ? 1 : -1);
