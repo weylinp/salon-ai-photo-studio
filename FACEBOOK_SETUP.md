@@ -1,10 +1,12 @@
 ## Facebook Page connection setup
 
-The Facebook connection code is on the `facebook-page-connection` branch and is not enabled in production until reviewed and deployed.
+The Facebook Page connection is already configured in production. The Page access token is encrypted in Supabase; never put tokens or encryption keys in Git or chat.
 
-1. In Supabase SQL Editor, run `supabase/facebook_page_connection.sql`.
-2. Add `FACEBOOK_PAGE_ID`, `FACEBOOK_SYSTEM_USER_ACCESS_TOKEN`, and `FACEBOOK_TOKEN_ENCRYPTION_KEY` to Vercel. The system-user token and encryption key must be stored as Secret values and must never be committed to Git or shared in chat.
-3. In Meta Business Settings, assign the system user access to the Salon AI Photo Studio app and The Crooked Tail Facebook Page. Generate a system-user token with `pages_manage_posts`, `pages_read_engagement`, and `pages_show_list`.
-4. Deploy a preview and test the owner-only connection flow before merging. The app calls the Graph API using the system-user token, retrieves the Page access token, and encrypts that Page token with AES-256-GCM before saving it to Supabase.
+## Individual Facebook photo posts
 
-The status endpoint never returns either token. The previous Facebook Login/OAuth callback is no longer part of this connection flow.
+1. Run `supabase/facebook_post_photos.sql` in the Supabase SQL Editor.
+2. The Inngest schedule starts at **6:00 PM America/Chicago** every day. Each eligible photo is published as its own Page photo post, with **10 minutes between posts**.
+3. Only `photo_jobs` rows with status `finished` and a `facebook-ready/` storage path are eligible. Photos in `needs_review` are not included. Approved photos waiting after the day's queue is loaded are picked up on the next day's run.
+4. Days with no eligible photos are skipped. Published job IDs and Facebook photo IDs are recorded in the private Supabase tracking table to prevent reposting.
+5. If a publish request has an uncertain outcome, the photo is held for manual reconciliation rather than automatically risking a duplicate post.
+6. Confirm Inngest syncs the scheduled function after deployment. Test with a small set of approved photos before relying on the schedule.
