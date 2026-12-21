@@ -59,8 +59,9 @@ export async function publishDailyFacebookAlbum(now = new Date()) {
     .select("id,created_by,finished_path,processed_at,original_filename")
     .eq("status", "finished")
     .like("finished_path", "facebook-ready/%")
-    .gte("processed_at", bounds.start)
-    .lt("processed_at", bounds.end)
+    // Include any finished photos not yet published, including late approvals from
+    // previous days. They roll into the next 7 PM album instead of being stranded.
+    .lte("processed_at", now.toISOString())
     .order("processed_at", { ascending: true });
   if (jobsError) throw jobsError;
   if (!jobs?.length) return { status: "no_photos", localDate: bounds.localDate, photoCount: 0 };
