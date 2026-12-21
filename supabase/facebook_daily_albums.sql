@@ -14,7 +14,7 @@ create table if not exists public.facebook_album_photos (
   job_id uuid primary key references public.photo_jobs(id) on delete cascade,
   local_date date not null references public.facebook_daily_albums(local_date) on delete cascade,
   facebook_photo_id text,
-  status text not null default 'pending' check (status in ('pending','published','failed')),
+  status text not null default 'pending' check (status in ('pending','uploading','published','failed')),
   last_error text,
   published_at timestamptz,
   created_at timestamptz not null default now()
