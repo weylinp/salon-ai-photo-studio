@@ -102,11 +102,14 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
     .from("salon-photos")
     .download(job.finished_path);
   if (downloadError || !file) {
-    await admin.from("facebook_post_photos").update({
+    const message = `Could not download approved photo ${job.id}: ${downloadError?.message || "file missing"}`;
+    const { error: markFailedError } = await admin.from("facebook_post_photos").update({
       status: "failed",
-      last_error: downloadError?.message || "file missing",
+      last_error: message.slice(0, 1000),
     }).eq("job_id", job.id);
-    throw new Error(`Could not download approved photo ${job.id}: ${downloadError?.message || "file missing"}`);
+    if (markFailedError) throw markFailedError;
+    // No Facebook request was made, so this failure is safe to skip and retry later.
+    return { jobId: job.id, status: "failed", error: message };
   }
 
   const form = new FormData();
