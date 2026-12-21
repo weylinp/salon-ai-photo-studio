@@ -607,9 +607,12 @@ export default function OwnerDashboard() {
           <h1>{isOwner ? "Photo review dashboard" : "My photo workspace"}</h1>
           <p className="owner-subtitle">{isOwner ? "Review salon photos and create household portraits from finished dog photos." : "View your uploaded photos and combine dogs from the same household into one portrait."}</p>
         </div>
-        <button className="owner-button" onClick={() => void refresh()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        <div className="owner-title-actions">
+          {isOwner && <a className="owner-button owner-button-secondary" href="/owner/facebook">Facebook connection</a>}
+          <button className="owner-button" onClick={() => void refresh()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </div>
 
       <section className="owner-stats">
