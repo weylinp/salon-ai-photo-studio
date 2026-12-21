@@ -9,13 +9,36 @@ type FacebookReadyPhoto = {
   processed_at: string;
 };
 
+class FacebookGraphApiError extends Error {}
+
 async function graphPost(url: string, body: FormData) {
+  // A received HTTP/API error is a definite rejection and can be retried later.
+  // A fetch/network exception is ambiguous: Facebook may have accepted the post.
   const response = await fetch(url, { method: "POST", body, cache: "no-store" });
-  const json = await response.json();
+  let json: any;
+  try {
+    json = await response.json();
+  } catch {
+    if (!response.ok) {
+      throw new FacebookGraphApiError(`Facebook Graph API returned ${response.status}.`);
+    }
+    throw new Error("Facebook returned an unreadable response; publication outcome is uncertain.");
+  }
   if (!response.ok || json.error) {
-    throw new Error(json.error?.message || `Facebook Graph API returned ${response.status}.`);
+    throw new FacebookGraphApiError(json.error?.message || `Facebook Graph API returned ${response.status}.`);
   }
   return json;
+}
+
+function chicagoLocalDate() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 export async function getEligibleFacebookPhotos() {
@@ -66,7 +89,7 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
 
   const claim = {
     job_id: job.id,
-    local_date: new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" }),
+    local_date: chicagoLocalDate(),
     status: "uploading",
     last_error: null,
   };
@@ -92,10 +115,23 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
   form.set("message", "Another freshly groomed pup at The Crooked Tail! 🐾");
   form.set("access_token", decryptFacebookToken(connection.encrypted_page_token));
 
-  const photo = await graphPost(
-    `https://graph.facebook.com/${GRAPH_VERSION}/${connection.page_id}/photos`,
-    form
-  );
+  let photo: any;
+  try {
+    photo = await graphPost(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${connection.page_id}/photos`,
+      form
+    );
+  } catch (error) {
+    if (error instanceof FacebookGraphApiError) {
+      await admin.from("facebook_post_photos").update({
+        status: "failed",
+        last_error: error.message.slice(0, 1000),
+      }).eq("job_id", job.id);
+    }
+    // Network errors and unreadable successful responses remain "uploading":
+    // Facebook may have accepted the post, so an automatic retry could duplicate it.
+    throw error;
+  }
   if (typeof photo.id !== "string") {
     throw new Error(`Facebook returned no photo ID for ${job.id}; check the Page before retrying.`);
   }
