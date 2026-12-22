@@ -58,12 +58,13 @@ export async function getEligibleFacebookPhotos() {
   if (trackingError) throw trackingError;
 
   const statuses = new Map((tracked || []).map((row) => [row.job_id, row.status]));
-  for (const job of jobs || []) {
-    if (statuses.get(job.id) === "uploading") {
-      throw new Error(`Photo ${job.id} may already have reached Facebook. Check the Page before retrying.`);
-    }
-  }
-  return (jobs || []).filter((job) => statuses.get(job.id) !== "published") as FacebookReadyPhoto[];
+  // Never retry an ambiguous upload automatically: Facebook may already have
+  // accepted it. Hold that photo for manual reconciliation, but let other
+  // approved photos continue through the daily queue.
+  return (jobs || []).filter((job) => {
+    const status = statuses.get(job.id);
+    return status !== "published" && status !== "uploading";
+  }) as FacebookReadyPhoto[];
 }
 
 export async function getEligibleFacebookPhotoById(jobId: string) {
