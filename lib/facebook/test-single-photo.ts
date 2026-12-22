@@ -19,6 +19,7 @@ export const testSingleFacebookPhotoJob = inngest.createFunction(
     const result = await step.run("publish-exactly-one-facebook-photo", () =>
       publishSingleFacebookPhoto(jobs[0])
     );
-    return { status: result.status === "failed" ? "failed" : "published", photoCount: 1, post: result };
+    const status = "status" in result && result.status === "failed" ? "failed" : "published";
+    return { status, photoCount: 1, post: result };
   }
 );
