@@ -38,17 +38,48 @@ function chicagoLocalDate() {
     day: "2-digit",
   }).formatToParts(new Date());
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}`;
+  return values.year + "-" + values.month + "-" + values.day;
+}
+
+function chicagoMidnightUtc(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const target = Date.UTC(year, month - 1, day);
+  let guess = target;
+
+  // Resolve Chicago midnight to UTC without assuming a fixed offset.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(guess));
+    const values = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]));
+    const represented = Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second);
+    guess += target - represented;
+  }
+  return new Date(guess);
 }
 
 export async function getEligibleFacebookPhotos() {
   const admin = createAdminClient();
+  const today = chicagoLocalDate();
+  const [year, month, day] = today.split("-").map(Number);
+  const nextDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const startOfToday = chicagoMidnightUtc(today);
+  const startOfTomorrow = chicagoMidnightUtc(nextDate);
+
   const { data: jobs, error } = await admin
     .from("photo_jobs")
     .select("id,finished_path,processed_at")
     .eq("status", "finished")
     .like("finished_path", "facebook-ready/%")
-    .lte("processed_at", new Date().toISOString())
+    .gte("processed_at", startOfToday.toISOString())
+    .lt("processed_at", startOfTomorrow.toISOString())
     .order("processed_at", { ascending: true });
   if (error) throw error;
 
