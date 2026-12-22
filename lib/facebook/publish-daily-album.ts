@@ -66,6 +66,32 @@ export async function getEligibleFacebookPhotos() {
   return (jobs || []).filter((job) => statuses.get(job.id) !== "published") as FacebookReadyPhoto[];
 }
 
+export async function getEligibleFacebookPhotoById(jobId: string) {
+  const admin = createAdminClient();
+  const { data: job, error } = await admin
+    .from("photo_jobs")
+    .select("id,finished_path,processed_at")
+    .eq("id", jobId)
+    .eq("status", "finished")
+    .like("finished_path", "facebook-ready/%")
+    .lte("processed_at", new Date().toISOString())
+    .maybeSingle();
+  if (error) throw error;
+  if (!job) return null;
+
+  // A selected-photo test must inspect only the selected job. An unrelated
+  // uploading record must never block this photo or risk publishing another.
+  const { data: tracked, error: trackingError } = await admin
+    .from("facebook_post_photos")
+    .select("status")
+    .eq("job_id", jobId)
+    .maybeSingle();
+  if (trackingError) throw trackingError;
+  if (tracked?.status === "published" || tracked?.status === "uploading") return null;
+
+  return job as FacebookReadyPhoto;
+}
+
 export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
   const admin = createAdminClient();
   const { data: connection, error: connectionError } = await admin
