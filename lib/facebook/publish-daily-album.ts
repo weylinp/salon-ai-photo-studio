@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptFacebookToken } from "@/lib/facebook/crypto";
 
@@ -8,6 +9,42 @@ type FacebookReadyPhoto = {
   finished_path: string;
   processed_at: string;
 };
+
+// Add IPTC's generative-edit disclosure to the upload copy only. Inserting
+// PNG iTXt before IDAT keeps the compressed pixels and other chunks intact.
+function facebookUpload(bytes: ArrayBuffer) {
+  const png = Buffer.from(bytes);
+  const original = () => new Blob([bytes], { type: "image/png" });
+  if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return original();
+
+  let insertAt = 0;
+  for (let offset = 8; offset + 12 <= png.length;) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString("ascii", offset + 4, offset + 8);
+    const next = offset + length + 12;
+    if (next > png.length) return original();
+    // Preserve signed C2PA manifests and avoid conflicting XMP packets.
+    if (type === "caBX" || (type === "iTXt" &&
+        png.toString("ascii", offset + 8, offset + 26) === "XML:com.adobe.xmp\0")) return original();
+    if (!insertAt && type === "IDAT") insertAt = offset;
+    offset = next;
+  }
+  if (!insertAt) return original();
+
+  const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+        Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"/>
+    </rdf:RDF>
+  </x:xmpmeta>`;
+  const data = Buffer.from("iTXtXML:com.adobe.xmp\0\0\0\0\0" + xmp);
+  const chunk = Buffer.alloc(data.length + 8);
+  chunk.writeUInt32BE(data.length - 4, 0);
+  data.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(data), data.length + 4);
+  if (png.length + chunk.length >= 10_000_000) return original();
+  return new Blob([png.subarray(0, insertAt), chunk, png.subarray(insertAt)], { type: "image/png" });
+}
 
 class FacebookGraphApiError extends Error {}
 
@@ -175,9 +212,9 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
   }
 
   const form = new FormData();
-  form.set("source", new Blob([await file.arrayBuffer()], { type: "image/png" }), "edited.png");
+  form.set("source", facebookUpload(await file.arrayBuffer()), "edited.png");
   form.set("published", "true");
-  form.set("message", "Another freshly groomed pup at The Crooked Tail! 🐾");
+  form.set("caption", "Another freshly groomed pup at The Crooked Tail! 🐾\n\nPhoto edited with AI.");
   form.set("access_token", decryptFacebookToken(connection.encrypted_page_token));
 
   let photo: any;
