@@ -1,5 +1,6 @@
 "use client";
 
+import PublishToday from "./PublishToday";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Job = {
@@ -608,6 +609,7 @@ export default function OwnerDashboard() {
           <p className="owner-subtitle">{isOwner ? "Review salon photos and create household portraits from finished dog photos." : "View your uploaded photos and combine dogs from the same household into one portrait."}</p>
         </div>
         <div className="owner-title-actions">
+          {isOwner && <PublishToday />}
           {isOwner && <a className="owner-button owner-button-secondary" href="/owner/facebook">Facebook connection</a>}
           <button className="owner-button" onClick={() => void refresh()} disabled={loading}>
             {loading ? "Refreshing…" : "Refresh"}

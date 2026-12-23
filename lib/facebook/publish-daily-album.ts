@@ -80,12 +80,15 @@ export async function getEligibleFacebookPhotos() {
     .like("finished_path", "facebook-ready/%")
     .gte("processed_at", startOfToday.toISOString())
     .lt("processed_at", startOfTomorrow.toISOString())
-    .order("processed_at", { ascending: true });
+    .order("processed_at", { ascending: true })
+    .order("id");
   if (error) throw error;
 
+  if (!jobs?.length) return [];
   const { data: tracked, error: trackingError } = await admin
     .from("facebook_post_photos")
-    .select("job_id,status");
+    .select("job_id,status")
+    .in("job_id", jobs.map(job => job.id));
   if (trackingError) throw trackingError;
 
   const statuses = new Map((tracked || []).map((row) => [row.job_id, row.status]));
@@ -151,10 +154,11 @@ export async function publishSingleFacebookPhoto(job: FacebookReadyPhoto) {
     status: "uploading",
     last_error: null,
   };
-  const { error: claimError } = prior
-    ? await admin.from("facebook_post_photos").update(claim).eq("job_id", job.id)
+  const result = prior
+    ? await admin.from("facebook_post_photos").update(claim)
+        .eq("job_id", job.id).eq("status", "failed").select("job_id").single()
     : await admin.from("facebook_post_photos").insert(claim);
-  if (claimError) throw claimError;
+  if (result.error) throw result.error;
 
   const { data: file, error: downloadError } = await admin.storage
     .from("salon-photos")
